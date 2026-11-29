@@ -15,6 +15,7 @@ from app.core.errors import BadRequestException, NotFoundException
 from app.core.money import calculate_invoice_totals, format_money
 from app.core.security import generate_share_token, hash_token
 from app.domains.activation.service import (record_quote_created, record_document_dispatched)
+from app.domains.audit.service import record_audit_event
 from app.domains.sharing.secrets import (
     resolve_share_token,
     store_share_token,
@@ -62,6 +63,32 @@ from app.integrations.email_outbox import (
     should_meter_document_send,
     supersede_active_document_emails,
 )
+
+def _quote_audit_snapshot(quote: Quote) -> dict:
+    """Return an allowlisted snapshot of quote commercial state."""
+    return {
+        "status": quote.status,
+        "quote_number": quote.quote_number,
+        "version": quote.version,
+        "client_id": quote.client_id,
+        "currency": quote.currency,
+        "issue_date": (
+            quote.issue_date.isoformat()
+            if quote.issue_date
+            else None
+        ),
+        "expires_at": (
+            quote.expires_at.isoformat()
+            if quote.expires_at
+            else None
+        ),
+        "subtotal_minor": quote.subtotal_minor,
+        "discount_minor": quote.discount_minor,
+        "tax_minor": quote.tax_minor,
+        "total_minor": quote.total_minor,
+        "net_payable_minor": quote.net_payable_minor,
+        "invoice_id": quote.invoice_id,
+    }
 
 @dataclass
 class SendQuoteOutcome:
@@ -361,6 +388,17 @@ async def create_quote(
         quote_obj,
     )
 
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="quote.created",
+        entity_type="quote",
+        entity_id=quote_obj.id,
+        after_state=_quote_audit_snapshot(quote_obj),
+    )
+
     await db.commit()
     await repository.refresh(quote_obj)
     return quote_obj
@@ -377,6 +415,8 @@ async def finalize_quote(
         raise BadRequestException(
             f"Quote '{quote_obj.quote_number}' is '{quote_obj.status}' and cannot be finalized."
         )
+    
+    audit_before = _quote_audit_snapshot(quote_obj)
 
     if not quote_obj.items or len(quote_obj.items) == 0:
         raise BadRequestException(
@@ -432,6 +472,18 @@ async def finalize_quote(
         issuance_generation=1,
     )
 
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="quote.issued",
+        entity_type="quote",
+        entity_id=quote_obj.id,
+        before_state=audit_before,
+        after_state=_quote_audit_snapshot(quote_obj),
+    )
+
     await db.commit()
     await QuoteRepository(db).refresh(quote_obj)
     return quote_obj
@@ -466,6 +518,8 @@ async def revise_quote(
         raise BadRequestException(
             f"Quote '{quote_obj.quote_number}' is '{quote_obj.status}' and cannot be revised."
         )
+
+    audit_before = _quote_audit_snapshot(quote_obj)
 
     old_version = quote_obj.version or 1
 
@@ -637,6 +691,23 @@ async def revise_quote(
         aggregate_id=quote_obj.id,
     )
 
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="quote.revised",
+        entity_type="quote",
+        entity_id=quote_obj.id,
+        before_state=audit_before,
+        after_state=_quote_audit_snapshot(quote_obj),
+        metadata={
+            "from_version": old_version,
+            "to_version": quote_obj.version,
+            "reason": revision.revised_reason,
+        },
+    )
+
     await db.commit()
     await QuoteRepository(db).refresh(quote_obj)
     return quote_obj
@@ -657,6 +728,8 @@ async def update_quote(
             f"Quote '{quote_obj.quote_number}' is '{quote_obj.status}' "
             "and cannot be edited in place. Create a revision instead."
         )
+
+    audit_before = _quote_audit_snapshot(quote_obj)
 
     effective_issue_date = payload.issue_date or quote_obj.issue_date
     effective_expiry = payload.expires_at or quote_obj.expires_at
@@ -757,6 +830,18 @@ async def update_quote(
         deposit_config=deposit_config,
     )
 
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="quote.updated",
+        entity_type="quote",
+        entity_id=quote_obj.id,
+        before_state=audit_before,
+        after_state=_quote_audit_snapshot(quote_obj),
+    )
+
     await db.commit()
     await QuoteRepository(db).refresh(quote_obj)
     return quote_obj
@@ -788,6 +873,8 @@ async def send_quote(
             f"Quote '{quote_obj.quote_number}' is "
             f"'{quote_obj.status}' and cannot be sent."
         )
+
+    audit_before = _quote_audit_snapshot(quote_obj)
 
     client = quote_obj.client
     recipient_email = client.email if client else None
@@ -832,9 +919,7 @@ async def send_quote(
 
     if send_email:
         if recipient_email:
-            if active_message is not None:
-                email_queued = True
-            else:
+            if active_message is None:
                 deduct_credit = False
 
                 if await should_meter_document_send(
@@ -875,8 +960,7 @@ async def send_quote(
                         reference=message.id,
                     )
 
-                email_queued = True
-
+            email_queued = True
             dispatched = True
             quote_obj.email_delivery_status = DocumentDeliveryStatus.QUEUED
 
@@ -908,17 +992,16 @@ async def send_quote(
     old_status = quote_obj.status
 
     if dispatched:
-        if quote_obj.status in {"issued", "sent"}:
-            if quote_obj.status == "issued":
-                transition_document(
-                    db,
-                    document=quote_obj,
-                    document_type="quote",
-                    to_status="sent",
-                    actor_type="issuer",
-                    actor_id=workspace.owner_id,
-                    source="issuer_send",
-                )
+        if quote_obj.status in {"issued", "sent"} and quote_obj.status == "issued":
+            transition_document(
+                db,
+                document=quote_obj,
+                document_type="quote",
+                to_status="sent",
+                actor_type="issuer",
+                actor_id=workspace.owner_id,
+                source="issuer_send",
+            )
 
         if quote_obj.sent_at is None:
             quote_obj.sent_at = datetime.now(timezone.utc)
@@ -930,6 +1013,24 @@ async def send_quote(
             document_type="quote",
             document_id=quote_obj.id,
             source="issuer_send",
+        )
+
+        await record_audit_event(
+            db,
+            workspace_id=workspace.id,
+            actor_type="user",
+            actor_id=workspace.owner_id,
+            action="quote.sent",
+            entity_type="quote",
+            entity_id=quote_obj.id,
+            before_state=audit_before,
+            after_state=_quote_audit_snapshot(quote_obj),
+            metadata={
+                "delivery_channel": (
+                    "email" if send_email else "link"
+                ),
+                "email_queued": email_queued,
+            },
         )
 
     await db.commit()
@@ -998,14 +1099,12 @@ async def view_public_quote(
     if quote_obj.status == "draft":
         raise NotFoundException("Quote not found or invalid link")
 
-    first_view_recorded = record_document_first_view(
+    if first_view_recorded := record_document_first_view(
         db,
         document=quote_obj,
         document_type="quote",
         record_unchanged_status=True,
-    )
-
-    if first_view_recorded:
+    ):
         if workspace and workspace.owner_id:
             from app.domains.notifications.service import NotificationService
 
@@ -1041,6 +1140,7 @@ async def accept_public_quote(
     if row is None:
         raise NotFoundException("Quote not found or invalid link")
     quote_obj, client_name, workspace = row
+    audit_before = _quote_audit_snapshot(quote_obj)
 
     if quote_obj.status == "draft":
         raise NotFoundException("Quote not found or invalid link")
@@ -1145,6 +1245,24 @@ async def accept_public_quote(
         )
 
     if changed:
+        if accepted_now:
+            await record_audit_event(
+                db,
+                workspace_id=workspace.id,
+                actor_type="client",
+                actor_id=quote_obj.client_id,
+                action="quote.accepted",
+                entity_type="quote",
+                entity_id=quote_obj.id,
+                before_state=audit_before,
+                after_state=_quote_audit_snapshot(quote_obj),
+                metadata={
+                    "accepted_by_name": accepted_by_name,
+                    "version": quote_obj.version,
+                    "invoice_created": invoice is not None,
+                },
+            )
+
         await db.commit()
         await QuoteRepository(db).refresh(quote_obj)
         if invoice is not None:
@@ -1162,6 +1280,7 @@ async def decline_public_quote(
     if row is None:
         raise NotFoundException("Quote not found or invalid link")
     quote_obj, client_name, workspace = row
+    audit_before = _quote_audit_snapshot(quote_obj)
 
     if quote_obj.status == "draft":
         raise NotFoundException("Quote not found or invalid link")
@@ -1212,6 +1331,22 @@ async def decline_public_quote(
         quote_obj=quote_obj,
     )
 
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="client",
+        actor_id=quote_obj.client_id,
+        action="quote.declined",
+        entity_type="quote",
+        entity_id=quote_obj.id,
+        before_state=audit_before,
+        after_state=_quote_audit_snapshot(quote_obj),
+        metadata={
+            "reason": quote_obj.decline_reason,
+            "version": quote_obj.version,
+        },
+    )
+
     await db.commit()
     await QuoteRepository(db).refresh(quote_obj)
 
@@ -1227,6 +1362,7 @@ async def request_quote_review(
     if row is None:
         raise NotFoundException("Quote not found or invalid link")
     quote_obj, client_name, workspace = row
+    audit_before = _quote_audit_snapshot(quote_obj)
 
     if quote_obj.status == "draft":
         raise NotFoundException("Quote not found or invalid link")
@@ -1267,6 +1403,22 @@ async def request_quote_review(
         title=f"Changes requested on quote {quote_obj.quote_number}",
         body=f"{client_name or 'Client'} requested review:{reason_text}",
         quote_obj=quote_obj,
+    )
+
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="client",
+        actor_id=quote_obj.client_id,
+        action="quote.review_requested",
+        entity_type="quote",
+        entity_id=quote_obj.id,
+        before_state=audit_before,
+        after_state=_quote_audit_snapshot(quote_obj),
+        metadata={
+            "reason": quote_obj.review_reason,
+            "version": quote_obj.version,
+        },
     )
 
     await db.commit()

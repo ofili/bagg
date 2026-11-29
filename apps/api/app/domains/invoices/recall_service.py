@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import BadRequestException, NotFoundException
 
+from app.domains.audit.service import record_audit_event
 from app.domains.invoices.models import Invoice
 from app.domains.invoices.recall_models import InvoiceDocumentVersion
 from app.domains.invoices.repository import InvoiceRepository
@@ -13,6 +14,24 @@ from app.integrations.email_outbox import supersede_active_document_emails
 from app.domains.reminders.service import cancel_invoice_reminders
 from app.domains.lifecycle.service import transition_document
 
+
+def _invoice_recall_audit_snapshot(invoice: Invoice) -> dict:
+    return {
+        "status": invoice.status,
+        "invoice_number": invoice.invoice_number,
+        "version": invoice.version,
+        "issuance_generation": invoice.issuance_generation,
+        "client_id": invoice.client_id,
+        "currency": invoice.currency,
+        "total_minor": invoice.total_minor,
+        "net_payable_minor": invoice.net_payable_minor,
+        "amount_paid_minor": invoice.amount_paid_minor,
+        "last_recalled_at": (
+            invoice.last_recalled_at.isoformat()
+            if invoice.last_recalled_at
+            else None
+        ),
+    }
 
 class InvoiceRecallService:
 
@@ -203,6 +222,8 @@ class InvoiceRecallService:
             invoice,
         )
 
+        audit_before = _invoice_recall_audit_snapshot(invoice)
+
         now = datetime.now(timezone.utc)
 
         # Find and mark the current issued snapshot as recalled.
@@ -277,6 +298,27 @@ class InvoiceRecallService:
 
         from app.domains.expenses.repository import ExpenseRepository
         await ExpenseRepository(db).release_by_invoice_id(invoice.id)
+
+        await record_audit_event(
+            db,
+            workspace_id=workspace_id,
+            actor_type="user",
+            actor_id=actor_user_id,
+            action="invoice.recalled",
+            entity_type="invoice",
+            entity_id=invoice.id,
+            before_state=audit_before,
+            after_state=_invoice_recall_audit_snapshot(invoice),
+            metadata={
+                "reason": reason,
+                "revision_number": invoice.version,
+                "issuance_generation": invoice.issuance_generation,
+                "invalidated_payment_attempts": invalidate_attempt_count,
+                "document_version_id": (
+                    version.id if version else None
+                ),
+            },
+        )
 
         repository = InvoiceRepository(db)
         if commit:

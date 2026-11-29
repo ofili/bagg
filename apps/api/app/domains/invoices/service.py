@@ -58,6 +58,33 @@ from app.integrations.email_outbox import (
     supersede_active_document_emails,
 )
 
+def _invoice_audit_snapshot(invoice: Invoice) -> dict:
+    """Return an allowlisted snapshot of invoice commercial state."""
+    return {
+        "status": invoice.status,
+        "invoice_number": invoice.invoice_number,
+        "version": invoice.version,
+        "issuance_generation": invoice.issuance_generation,
+        "client_id": invoice.client_id,
+        "currency": invoice.currency,
+        "issue_date": (
+            invoice.issue_date.isoformat()
+            if invoice.issue_date
+            else None
+        ),
+        "due_date": (
+            invoice.due_date.isoformat()
+            if invoice.due_date
+            else None
+        ),
+        "subtotal_minor": invoice.subtotal_minor,
+        "discount_minor": invoice.discount_minor,
+        "tax_minor": invoice.tax_minor,
+        "total_minor": invoice.total_minor,
+        "net_payable_minor": invoice.net_payable_minor,
+        "amount_paid_minor": invoice.amount_paid_minor,
+    }
+
 @dataclass
 class SendInvoiceOutcome:
     invoice: Invoice
@@ -504,6 +531,17 @@ async def create_invoice(
         invoice,
     )
 
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="invoice.created",
+        entity_type="invoice",
+        entity_id=invoice.id,
+        after_state=_invoice_audit_snapshot(invoice),
+    )
+
     await db.commit()
     await repository.refresh(invoice)
 
@@ -525,10 +563,12 @@ async def update_draft_invoice(
             "Sent invoices are immutable. Create a revision."
         )
 
-        deposit_fields_supplied = bool(
-            payload.model_fields_set
-            & {"deposit_mode", "deposit_percentage", "deposit_amount_minor"}
-        )
+    audit_before = _invoice_audit_snapshot(invoice)
+
+    deposit_fields_supplied = bool(
+        payload.model_fields_set
+        & {"deposit_mode", "deposit_percentage", "deposit_amount_minor"}
+    )
 
     recalc = (
         payload.items is not None
@@ -641,6 +681,18 @@ async def update_draft_invoice(
                 )
             invoice.payment_profile_id = profile.id
 
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="invoice.updated",
+        entity_type="invoice",
+        entity_id=invoice.id,
+        before_state=audit_before,
+        after_state=_invoice_audit_snapshot(invoice),
+    )
+
     await db.commit()
     await InvoiceRepository(db).refresh(invoice)
     return invoice
@@ -660,6 +712,8 @@ async def finalize_invoice(
             f"Invoice '{invoice.invoice_number or invoice_id}' "
             f"is '{invoice.status}' and cannot be finalized."
         )
+
+    audit_before = _invoice_audit_snapshot(invoice)
 
     repository = InvoiceRepository(db)
     client = await repository.get_client(workspace.id, invoice.client_id)
@@ -802,8 +856,29 @@ async def finalize_invoice(
     )
 
     await InvoiceRecallService.create_issued_snapshot(db, invoice)
+
     from app.domains.expenses.repository import ExpenseRepository
-    await ExpenseRepository(db).mark_invoiced_by_invoice_id(invoice.id, datetime.now(timezone.utc))
+
+    await ExpenseRepository(db).mark_invoiced_by_invoice_id(
+        invoice.id,
+        datetime.now(timezone.utc),
+    )
+
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="invoice.issued",
+        entity_type="invoice",
+        entity_id=invoice.id,
+        before_state=audit_before,
+        after_state=_invoice_audit_snapshot(invoice),
+        metadata={
+            "issuance_generation": invoice.issuance_generation,
+        },
+    )
+
     await db.commit()
     await InvoiceRepository(db).refresh(invoice)
 
@@ -839,6 +914,8 @@ async def send_invoice(
             f"Invoice '{invoice.invoice_number or invoice_id}' is "
             f"'{invoice.status}' and cannot be sent."
         )
+
+    audit_before = _invoice_audit_snapshot(invoice)
 
     active_message = None
 
@@ -954,6 +1031,8 @@ async def send_invoice(
         invoice.email_delivery_status = DocumentDeliveryStatus.LINK_SHARED
 
     if dispatched:
+        # Explicitly transition an issued invoice to sent.
+        # Already-sent and viewed invoices retain their current status.
         if invoice.status == "issued":
             transition_document(
                 db,
@@ -968,14 +1047,12 @@ async def send_invoice(
         if invoice.sent_at is None:
             invoice.sent_at = datetime.now(timezone.utc)
 
-    if dispatched:
         await schedule_invoice_reminders(
             invoice,
             db,
             commit=False,
         )
 
-    if dispatched:
         await record_document_dispatched(
             db,
             workspace,
@@ -983,6 +1060,25 @@ async def send_invoice(
             document_id=invoice.id,
             source="issuer_send",
         )
+
+        await record_audit_event(
+            db,
+            workspace_id=workspace.id,
+            actor_type="user",
+            actor_id=workspace.owner_id,
+            action="invoice.sent",
+            entity_type="invoice",
+            entity_id=invoice.id,
+            before_state=audit_before,
+            after_state=_invoice_audit_snapshot(invoice),
+            metadata={
+                "delivery_channel": "email" if send_email else "link",
+                "email_queued": email_queued,
+            },
+        )
+
+    await db.commit()
+    await InvoiceRepository(db).refresh(invoice)
 
     await db.commit()
 
