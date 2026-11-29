@@ -67,22 +67,15 @@ def _invoice_audit_snapshot(invoice: Invoice) -> dict:
         "issuance_generation": invoice.issuance_generation,
         "client_id": invoice.client_id,
         "currency": invoice.currency,
-        "issue_date": (
-            invoice.issue_date.isoformat()
-            if invoice.issue_date
-            else None
-        ),
-        "due_date": (
-            invoice.due_date.isoformat()
-            if invoice.due_date
-            else None
-        ),
+        "issue_date": (invoice.issue_date.isoformat() if invoice.issue_date else None),
+        "due_date": (invoice.due_date.isoformat() if invoice.due_date else None),
         "subtotal_minor": invoice.subtotal_minor,
         "discount_minor": invoice.discount_minor,
         "tax_minor": invoice.tax_minor,
         "total_minor": invoice.total_minor,
         "net_payable_minor": invoice.net_payable_minor,
         "amount_paid_minor": invoice.amount_paid_minor,
+        "wht_credit_note_number": invoice.wht_credit_note_number,
     }
 
 @dataclass
@@ -823,6 +816,11 @@ async def finalize_invoice(
         quote_obj = await repository.get_quote(locked_workspace.id, invoice.quote_id)
 
         if quote_obj and quote_obj.status == "accepted":
+            quote_audit_before = {
+                "status": quote_obj.status,
+                "invoice_id": quote_obj.invoice_id,
+            }
+
             transition_document(
                 db,
                 document=quote_obj,
@@ -831,6 +829,25 @@ async def finalize_invoice(
                 actor_type="issuer",
                 actor_id=locked_workspace.owner_id,
                 source="issuer_convert",
+                metadata={
+                    "invoice_id": invoice.id,
+                    "invoice_number": invoice.invoice_number,
+                },
+            )
+
+            await record_audit_event(
+                db,
+                workspace_id=workspace.id,
+                actor_type="user",
+                actor_id=locked_workspace.owner_id,
+                action="quote.converted",
+                entity_type="quote",
+                entity_id=quote_obj.id,
+                before_state=quote_audit_before,
+                after_state={
+                    "status": quote_obj.status,
+                    "invoice_id": quote_obj.invoice_id,
+                },
                 metadata={
                     "invoice_id": invoice.id,
                     "invoice_number": invoice.invoice_number,
@@ -961,11 +978,7 @@ async def send_invoice(
 
     if send_email:
         if recipient_email:
-            if active_message is not None:
-                # A previous request already committed the message.
-                # Do not deduct another credit or enqueue another email.
-                email_queued = True
-            else:
+            if active_message is None:
                 deduct_credit = False
 
                 if await should_meter_document_send(
@@ -999,8 +1012,9 @@ async def send_invoice(
                         reference=message.id,
                     )
 
-                email_queued = True
-
+            # A previous request already committed the message.
+            # Do not deduct another credit or enqueue another email.
+            email_queued = True
             dispatched = True
             invoice.email_delivery_status = DocumentDeliveryStatus.QUEUED
 
@@ -1077,11 +1091,6 @@ async def send_invoice(
             },
         )
 
-    await db.commit()
-    await InvoiceRepository(db).refresh(invoice)
-
-    await db.commit()
-
     # Invoice state, credit ledger, reminder cadence and email outbox
     # become visible together or not at all.
     await db.commit()
@@ -1098,14 +1107,39 @@ async def send_invoice(
 
 
 async def regenerate_share_link(
-    db: AsyncSession, workspace: Workspace, invoice_id: str
+    db: AsyncSession,
+    workspace: Workspace,
+    invoice_id: str,
 ) -> Invoice:
-    invoice = await InvoiceRepository(db).get_for_update(workspace.id, invoice_id)
+    invoice = await InvoiceRepository(db).get_for_update(
+        workspace.id,
+        invoice_id,
+    )
     if invoice is None:
         raise NotFoundException(f"Invoice '{invoice_id}' not found")
+
+    before_state = _invoice_audit_snapshot(invoice)
+
     raw_token, token_hash = generate_share_token()
     invoice.share_token = raw_token
     invoice.share_token_hash = token_hash
+
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="invoice.share_link_regenerated",
+        entity_type="invoice",
+        entity_id=invoice.id,
+        before_state=before_state,
+        after_state=_invoice_audit_snapshot(invoice),
+        metadata={
+            "previous_link_invalidated": True,
+            "new_link_generated": True,
+        },
+    )
+
     await db.commit()
     await InvoiceRepository(db).refresh(invoice)
     return invoice
@@ -1133,6 +1167,8 @@ async def revise_invoice(
             f"Invoice '{invoice.invoice_number or invoice_id}' cannot be revised "
             f"while it is '{invoice.status}'. Resolve payment or lifecycle state first."
         )
+
+    audit_before = _invoice_audit_snapshot(invoice)
 
     # Recall and revision remain in one transaction.
     invoice = await InvoiceRecallService.recall(
@@ -1236,6 +1272,22 @@ async def revise_invoice(
     if payload.notes is not None:
         invoice.notes = payload.notes
 
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=actor_user_id,
+        action="invoice.revised",
+        entity_type="invoice",
+        entity_id=invoice.id,
+        before_state=audit_before,
+        after_state=_invoice_audit_snapshot(invoice),
+        metadata={
+            "version": invoice.version,
+            "reason": payload.reason,
+        },
+    )
+
     await db.commit()
     await InvoiceRepository(db).refresh(invoice)
     return invoice
@@ -1258,8 +1310,24 @@ async def delete_draft_invoice(
         raise BadRequestException(
             "Cannot delete an invoice that has been sent or finalized."
         )
+    audit_before = _invoice_audit_snapshot(invoice)
     from app.domains.expenses.repository import ExpenseRepository
     await ExpenseRepository(db).release_by_invoice_id(invoice.id)
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="invoice.deleted",
+        entity_type="invoice",
+        entity_id=invoice.id,
+        before_state=audit_before,
+        after_state={
+            "status": "deleted",
+            "invoice_number": invoice.invoice_number,
+            "version": invoice.version,
+        },
+    )
     await InvoiceRepository(db).delete(invoice)
     await db.commit()
 
@@ -1553,12 +1621,34 @@ async def reject_payment_claim(
 
 
 async def update_wht_credit_note(
-    db: AsyncSession, workspace: Workspace, invoice_id: str, payload
+    db: AsyncSession,
+    workspace: Workspace,
+    invoice_id: str,
+    payload,
 ) -> Invoice:
-    invoice = await InvoiceRepository(db).get_for_update(workspace.id, invoice_id)
+    invoice = await InvoiceRepository(db).get_for_update(
+        workspace.id,
+        invoice_id,
+    )
     if invoice is None:
         raise NotFoundException(f"Invoice '{invoice_id}' not found")
+
+    before_state = _invoice_audit_snapshot(invoice)
+
     invoice.wht_credit_note_number = payload.wht_credit_note_number.strip()
+
+    await record_audit_event(
+        db,
+        workspace_id=workspace.id,
+        actor_type="user",
+        actor_id=workspace.owner_id,
+        action="invoice.wht_credit_note_updated",
+        entity_type="invoice",
+        entity_id=invoice.id,
+        before_state=before_state,
+        after_state=_invoice_audit_snapshot(invoice),
+    )
+
     await db.commit()
     await InvoiceRepository(db).refresh(invoice)
     return invoice
