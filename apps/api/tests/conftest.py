@@ -1,24 +1,38 @@
-"""Shared pytest setup for the API test suite.
+"""Shared pytest setup and database isolation for the API test suite."""
 
-Two pieces of global state leak between tests otherwise:
-
-1. Login codes are no longer returned in HTTP responses, so every test needs
-   them captured at the email boundary.
-2. All tests share one Redis instance and one client IP, so rate-limit windows
-   from one test can exhaust the allowance of the next.
-"""
 import pytest
 import redis as redis_lib
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
-import app.models  # noqa: F401  (registers every SQLAlchemy model)
+import app.models  # noqa: F401 — register every SQLAlchemy model
 from app.core import rate_limit as rate_limit_module
 from app.core.config import settings
-from app.core.database import AsyncSessionLocal
+from app.core.database import AsyncSessionLocal, engine
 from tests.helpers import install_login_code_capture, reset_captured_login_codes
+
+
+def _assert_test_database() -> None:
+    """Refuse to run tests against development or production databases."""
+    database_name = make_url(settings.DATABASE_URL).database
+    environment = settings.ENVIRONMENT.strip().lower()
+
+    if environment != "test":
+        raise RuntimeError(
+            "Tests require ENVIRONMENT=test. "
+            "Set it explicitly before running pytest."
+        )
+
+    if database_name != "bagg_test":
+        raise RuntimeError(
+            "Tests require the dedicated 'bagg_test' database. "
+            f"Refusing to run against database {database_name!r}."
+        )
 
 
 def _clear_rate_limits() -> None:
     rate_limit_module._local_windows.clear()
+
     try:
         client = redis_lib.Redis.from_url(
             settings.REDIS_URL,
@@ -37,18 +51,68 @@ def _clear_rate_limits() -> None:
         return
 
 
+async def _clear_test_database() -> None:
+    """Remove records from the dedicated test database between test cases."""
+    async with engine.begin() as connection:
+        tables_result = await connection.execute(
+            text(
+                """
+                SELECT format('%I.%I', schemaname, tablename)
+                FROM pg_tables
+                WHERE schemaname = 'public'
+                  AND tablename <> 'alembic_version'
+                ORDER BY tablename
+                """
+            )
+        )
+        tables = tables_result.scalars().all()
+        if not tables:
+            return
+
+        triggered_result = await connection.execute(
+            text(
+                """
+                SELECT DISTINCT format('%I.%I', event_object_schema, event_object_table)
+                FROM information_schema.triggers
+                WHERE event_object_schema = 'public'
+                  AND event_object_table <> 'alembic_version'
+                """
+            )
+        )
+        triggered_tables = triggered_result.scalars().all()
+
+        for table in triggered_tables:
+            await connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
+
+        try:
+            await connection.execute(
+                text(
+                    "TRUNCATE TABLE " + ", ".join(tables) + " RESTART IDENTITY CASCADE"
+                )
+            )
+        finally:
+            for table in triggered_tables:
+                await connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER USER"))
+
+
 @pytest.fixture(autouse=True)
-def isolate_test_state(monkeypatch):
-    """Captures login codes and resets rate-limit windows around each test."""
+async def isolate_test_state(monkeypatch):
+    """Reset database and shared infrastructure state around each test."""
+    _assert_test_database()
+
     reset_captured_login_codes()
     install_login_code_capture(monkeypatch)
+
     _clear_rate_limits()
+    await _clear_test_database()
+
     yield
+
     _clear_rate_limits()
 
 
 @pytest.fixture
 async def db_session():
-    """Yields a database session that rolls back on close."""
+    """Yield a database session; uncommitted test data rolls back on close."""
     async with AsyncSessionLocal() as session:
         yield session
