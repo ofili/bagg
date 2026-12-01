@@ -1,50 +1,45 @@
 'use client';
 
 /*
- * Phone tab bar: Home, Invoices, [+ create], Clients, Me.
+ * Phone tab bar: Home, Money, [+ create], Engagements, Clients, Me.
  *
- * - "Invoices" stays active on /invoices, /quotes and /receipts. Those three
- *   share the DocTabs switcher at the top of each list page.
- * - "+" opens a bottom sheet to create an invoice, quotes or client.
+ * - "Money" stays active on /invoices, /quotes, /receipts and
+ *   /recurring-invoices. Those four share the DocTabs switcher at the top of
+ *   each list page.
+ * - "+" opens a bottom sheet to create an invoice, quote, client and more.
  * - "Me" opens the account sheet (profile, workspace settings, plan, log out).
- *   It needs components/navigation/UserMenu.tsx from the profile work.
  * - The overdue badge reads /api/invoices/metrics and adds up the counts of
  *   every currency. It is a count, not a sum of money.
  *
- * NAV_ITEMS in navItems.ts is untouched: the tablet rail and the desktop
- * sidebar still use it.
+ * Tabs, create actions and route matching come from navItems.ts, so the
+ * tablet rail and desktop sidebar always agree with this bar.
  */
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import {
-    AddressBook,
-    ArrowsClockwise,
-    House,
-    Plus,
-    Receipt,
-    Scroll,
-    User,
-    UserPlus,
-    Users,
-} from '@phosphor-icons/react';
+import { Briefcase, House, Plus, Receipt, User, Users } from '@phosphor-icons/react';
 import { shouldShowBottomNav } from './bottom-nav-routes';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { MenuBody, useMe } from '@/components/navigation/UserMenu';
+import { CREATE_ITEMS, MONEY_TABS, matchesPath } from './navItems';
 import { cn } from '@/lib/cn';
 
 const API_BASE = '/api';
 
 type Tab = { label: string; href: string; match: string[]; icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }> };
 
+const MONEY_MATCH: string[] = MONEY_TABS.map((tab) => tab.href);
+
 const LEFT: Tab[] = [
     { label: 'Home', href: '/dashboard', match: ['/dashboard'], icon: House },
-    { label: 'Invoices', href: '/invoices', match: ['/invoices', '/quotes', '/receipts', '/recurring-invoices'], icon: Receipt },
+    { label: 'Money', href: '/invoices', match: MONEY_MATCH, icon: Receipt },
 ];
-const RIGHT: Tab[] = [{ label: 'Clients', href: '/clients', match: ['/clients'], icon: Users }];
+const RIGHT: Tab[] = [
+    { label: 'Engagements', href: '/engagements', match: ['/engagements'], icon: Briefcase },
+    { label: 'Clients', href: '/clients', match: ['/clients'], icon: Users },
+];
 
-const isOn = (pathname: string, match: string[]) =>
-    match.some((m) => pathname === m || pathname.startsWith(m + '/'));
+const isOn = matchesPath;
 
 function useOverdueCount(pathname: string) {
     const [count, setCount] = useState(0);
@@ -70,7 +65,7 @@ function TabLink({ tab, active, badge }: { tab: Tab; active: boolean; badge?: nu
             <Link
                 href={tab.href}
                 aria-current={active ? 'page' : undefined}
-                className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-caption"
+                className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] leading-4"
             >
         <span
             className={cn(
@@ -86,19 +81,11 @@ function TabLink({ tab, active, badge }: { tab: Tab; active: boolean; badge?: nu
             </span>
             ) : null}
         </span>
-                <span className={active ? 'font-extrabold text-ink' : 'font-medium text-text-soft'}>{tab.label}</span>
+                <span className={cn('whitespace-nowrap', active ? 'font-extrabold text-ink' : 'font-medium text-text-soft')}>{tab.label}</span>
             </Link>
         </li>
     );
 }
-
-const CREATE_ITEMS = [
-    { label: 'New invoice', href: '/invoices/new', icon: Receipt },
-    { label: 'New recurring schedule', href: '/recurring-invoices/new', icon: ArrowsClockwise },
-    { label: 'New quote', href: '/quotes/new', icon: Scroll },
-    { label: 'Add client', href: '/clients/new', icon: UserPlus },
-    { label: 'Add contact', href: '/clients/contacts/new', icon: AddressBook },
-] as const;
 
 export function BottomNav({ className = '' }: { className?: string }) {
     const pathname = usePathname();
@@ -135,7 +122,7 @@ export function BottomNav({ className = '' }: { className?: string }) {
                         />
                     ))}
 
-                    <li className="flex w-20 justify-center">
+                    <li className="flex w-16 justify-center">
                         <button
                             type="button"
                             aria-label="Create"
@@ -156,7 +143,7 @@ export function BottomNav({ className = '' }: { className?: string }) {
                             type="button"
                             aria-haspopup="dialog"
                             onClick={() => setMeOpen(true)}
-                            className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-caption"
+                            className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-[11px] leading-4"
                         >
               <span className="flex h-7 w-14 items-center justify-center rounded-full text-text-soft">
                 <User aria-hidden className="h-[22px] w-[22px]" />

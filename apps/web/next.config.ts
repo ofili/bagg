@@ -70,6 +70,27 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      // The service worker and its offline page must always be revalidated,
+      // otherwise a fix to either can be stuck behind a stale copy.
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
+        source: "/offline.html",
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
+      },
+      {
+        source: "/manifest.json",
+        headers: [{ key: "Cache-Control", value: "public, max-age=3600" }],
+      },
+      {
+        source: "/icons/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=604800" }],
+      },
       // Cache static assets aggressively
       {
         source: "/_next/static/:path*",

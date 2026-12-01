@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import {
@@ -141,6 +142,7 @@ export function MenuBody({
   onNavigate?: () => void;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
 
   async function logout() {
@@ -152,6 +154,8 @@ export function MenuBody({
         credentials: 'include',
       });
     } finally {
+      // Never leave one person's invoices in memory for the next sign-in.
+      queryClient.clear();
       router.replace('/login');
       router.refresh();
     }

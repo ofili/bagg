@@ -7,6 +7,7 @@
  * "Share quote" is the main action.
  */
 import { useRouter } from 'next/navigation';
+import { useToast } from '@/components/ui/Toast';
 import { useState } from 'react';
 import {Check, UserPlus} from 'lucide-react';
 import {BagCharacter} from '@/components/brand';
@@ -29,6 +30,7 @@ const initials = (n: string) => {
 
 export function NewQuoteFlow() {
     const router = useRouter();
+    const { toast } = useToast();
     const d = useQuoteDraft();
     const [step, setStep] = useState(0);
     const [query, setQuery] = useState('');
@@ -63,7 +65,9 @@ export function NewQuoteFlow() {
 
     async function saveOnly() {
         const id = await d.saveDraft();
-        if (id !== null) router.push(id ? `/quotes/${id}` : '/quotes');
+        if (id === null) return;
+        toast({ tone: 'success', title: 'Draft saved' });
+        router.push(id ? `/quotes/${id}` : '/quotes');
     }
 
     const footer =

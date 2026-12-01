@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { Wordmark } from '@/components/brand';
 import { ClientOnly } from '@/components/mobile/ClientOnly';
 import { UserMenu } from '@/components/navigation/UserMenu';
+import { SearchButton } from '@/components/search/CommandPalette';
 import { ThemeSwitcher } from '@/components/navigation/ThemeSwitcher';
 import { WorkspaceSwitcher } from '@/components/navigation/WorkspaceSwitcher';
 import { NotificationCenter } from '@/components/notifications/NotificationCenter';
@@ -49,6 +50,7 @@ export function MobileHeader() {
 
       <div className="flex items-center gap-2">
         <ClientOnly>
+          <SearchButton />
           <ThemeSwitcher />
           <NotificationCenter />
           <UserMenu />

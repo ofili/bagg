@@ -5,6 +5,8 @@ import { NextRequest, NextResponse } from 'next/server';
 /** Visiting these without a session cookie redirects to /login (prefix match). */
 const PROTECTED_PREFIXES = [
   '/invoices',
+  '/recurring-invoices',
+  '/engagements',
   '/quotes',
   '/clients',
   '/receipts',

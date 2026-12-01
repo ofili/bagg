@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { useToast } from '@/components/ui/Toast';
 import {
   ArrowCounterClockwise,
   ArrowLeft,
@@ -198,6 +199,16 @@ export default function QuoteDetailPage() {
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const { toast } = useToast();
+
+  // Success notices become toasts so they survive a router.push() (for
+  // example after converting to an invoice). Errors stay inline.
+  useEffect(() => {
+    if (notice?.kind === 'success') {
+      toast({ tone: 'success', title: notice.message });
+      setNotice(null);
+    }
+  }, [notice, toast]);
 
   const [editing, setEditing] = useState(false);
   const [revisionMode, setRevisionMode] = useState(false);

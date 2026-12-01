@@ -11,6 +11,7 @@ import {
 import { BagMark, Wordmark } from '@/components/brand';
 import { buttonStyles } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { SearchButton } from '@/components/search/CommandPalette';
 import { SidebarNavigation } from './SidebarNavigation';
 
 const SHOW_DEV_BADGE = process.env.NODE_ENV !== 'production';
@@ -125,6 +126,10 @@ export function Sidebar({
 
           {!collapsed && <span>New invoice</span>}
         </Link>
+
+        <div className={cn('mt-2', collapsed && 'flex justify-center')}>
+          <SearchButton variant="field" collapsed={collapsed} />
+        </div>
       </div>
 
       <SidebarNavigation

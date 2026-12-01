@@ -165,3 +165,6 @@ export type {
   SheetBodyProps,
   SheetFooterProps,
 } from './sheet';
+
+export { ToastProvider, useToast } from './Toast';
+export type { ToastOptions, ToastAction, ToastTone } from './Toast';

@@ -1,9 +1,9 @@
+'use client';
 
-"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
-import { useCallback, useEffect, useRef, useState } from "react";
-
-const API_BASE = "/api";
+import { ApiHttpError, TABLE_QUERY_KEY, fetchJson } from '@/lib/query';
 
 export type PaginatedData<T> = {
   items: T[];
@@ -16,37 +16,46 @@ export type PaginatedData<T> = {
 type UseDataTableConfig = {
   endpoint: string;
   defaultSortBy?: string;
-  defaultSortOrder?: "asc" | "desc";
+  defaultSortOrder?: 'asc' | 'desc';
   defaultPerPage?: number;
   extraParams?: Record<string, string>;
 };
 
+/*
+ * Shared list state for invoices, quotes, receipts and the dashboard
+ * attention panel.
+ *
+ * The return shape is unchanged, so no page needed to change. What is new:
+ *
+ * - Results are cached. Going back to a list paints the last result at once
+ *   and re-checks it in the background (staleTime is 0 on purpose, see
+ *   QueryProvider).
+ * - Changing page, sort, filter or search keeps the previous rows on screen
+ *   until the next ones arrive, instead of blanking the table.
+ *   `loading` is now true only while there is nothing to show yet; use
+ *   `refreshing` to show a subtle "updating" state.
+ * - Requests that are no longer needed are cancelled by the query layer.
+ */
 export function useDataTable<T>(config: UseDataTableConfig) {
   const {
     endpoint,
-    defaultSortBy = "created_at",
-    defaultSortOrder = "desc",
+    defaultSortBy = 'created_at',
+    defaultSortOrder = 'desc',
     defaultPerPage = 20,
     extraParams = {},
   } = config;
 
   const [page, setPageRaw] = useState(1);
   const [perPage, setPerPageRaw] = useState(defaultPerPage);
-  const [search, setSearchRaw] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [search, setSearchRaw] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sortBy, setSortBy] = useState(defaultSortBy);
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">(
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(
     defaultSortOrder,
   );
   const [filters, setFiltersRaw] = useState<Record<string, string>>({});
 
-  const [data, setData] = useState<PaginatedData<T> | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const requestIdRef = useRef(0);
 
   const setSearch = useCallback((value: string) => {
     setSearchRaw(value);
@@ -79,119 +88,19 @@ export function useDataTable<T>(config: UseDataTableConfig) {
     setPageRaw(1);
   }, []);
 
-    const toggleSort = useCallback(
+  const toggleSort = useCallback(
     (key: string) => {
       if (sortBy !== key) {
         setSortBy(key);
         setSortOrder('desc');
       } else {
-        setSortOrder((order) =>
-          order === 'desc' ? 'asc' : 'desc',
-        );
+        setSortOrder((order) => (order === 'desc' ? 'asc' : 'desc'));
       }
 
       setPageRaw(1);
     },
     [sortBy],
-  ); 
-
-  const extraParamsKey = JSON.stringify(extraParams);
-
-  const fetchData = useCallback(async () => {
-    // extraParamsKey is the stable dependency; parsing it back avoids
-    // refetching on every render when callers pass an inline object.
-    const extraParams = JSON.parse(extraParamsKey) as Record<string, string>;
-    abortRef.current?.abort();
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    const requestId = ++requestIdRef.current;
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const params = new URLSearchParams({
-        page: String(page),
-        per_page: String(perPage),
-        sort_by: sortBy,
-        sort_order: sortOrder,
-        ...extraParams,
-      });
-
-      if (debouncedSearch) {
-        params.set("search", debouncedSearch);
-      }
-
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) {
-          params.set(key, value);
-        }
-      });
-
-      const response = await fetch(
-        `${API_BASE}${endpoint}?${params}`,
-        {
-          credentials: "include",
-          signal: controller.signal,
-          headers: {
-            Accept: "application/json",
-          },
-        },
-      );
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const json: PaginatedData<T> = await response.json();
-
-      if (
-        !controller.signal.aborted &&
-        requestId === requestIdRef.current
-      ) {
-        setData(json);
-      }
-    } catch (cause: unknown) {
-      if (
-        controller.signal.aborted ||
-        requestId !== requestIdRef.current
-      ) {
-        return;
-      }
-
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Failed to load data",
-      );
-    } finally {
-      if (
-        !controller.signal.aborted &&
-        requestId === requestIdRef.current
-      ) {
-        setLoading(false);
-      }
-    }
-  }, [
-    endpoint,
-    page,
-    perPage,
-    debouncedSearch,
-    sortBy,
-    sortOrder,
-    filters,
-    extraParamsKey,
-  ]);
-
-  useEffect(() => {
-    void fetchData();
-
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, [fetchData]);
+  );
 
   useEffect(() => {
     return () => {
@@ -200,6 +109,68 @@ export function useDataTable<T>(config: UseDataTableConfig) {
       }
     };
   }, []);
+
+  // A stable key for the caller's inline `extraParams` object.
+  const extraParamsKey = JSON.stringify(extraParams);
+
+  const queryString = useMemo(() => {
+    const extra = JSON.parse(extraParamsKey) as Record<string, string>;
+
+    const params = new URLSearchParams({
+      page: String(page),
+      per_page: String(perPage),
+      sort_by: sortBy,
+      sort_order: sortOrder,
+      ...extra,
+    });
+
+    if (debouncedSearch) {
+      params.set('search', debouncedSearch);
+    }
+
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value) {
+        params.set(key, value);
+      }
+    });
+
+    // Sorted, so the same filters always produce the same cache key.
+    params.sort();
+    return params.toString();
+  }, [
+    page,
+    perPage,
+    sortBy,
+    sortOrder,
+    debouncedSearch,
+    filters,
+    extraParamsKey,
+  ]);
+
+  const query = useQuery({
+    queryKey: [TABLE_QUERY_KEY, endpoint, queryString],
+    queryFn: ({ signal }) =>
+      fetchJson<PaginatedData<T>>(`${endpoint}?${queryString}`, { signal }),
+    placeholderData: keepPreviousData,
+  });
+
+  const reload = useCallback(async () => {
+    await query.refetch();
+  }, [query]);
+
+  let error: string | null = null;
+
+  if (query.error) {
+    error =
+      query.error instanceof ApiHttpError
+        ? query.error.message
+        : query.error instanceof Error
+          ? query.error.message
+          : 'Failed to load data';
+  } else if (query.fetchStatus === 'paused' && !query.data) {
+    // The browser is offline and there is nothing cached to show.
+    error = 'You appear to be offline';
+  }
 
   return {
     page,
@@ -215,9 +186,12 @@ export function useDataTable<T>(config: UseDataTableConfig) {
     setFilter,
     toggleSort,
 
-    data,
-    loading,
+    data: query.data ?? null,
+    /** True only while there is no data to show yet. */
+    loading: query.isPending && !error,
+    /** True while fresh data is loading behind rows that are already shown. */
+    refreshing: query.isFetching && !query.isPending,
     error,
-    reload: fetchData,
+    reload,
   };
 }

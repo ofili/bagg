@@ -1,19 +1,67 @@
 import {
+  AddressBook,
   ArrowsClockwise,
   Briefcase,
-  CheckSquareOffset,
   House,
   Receipt,
   Scroll,
+  UserPlus,
   Users,
 } from '@phosphor-icons/react';
 
-export const NAV_ITEMS = [
-  { label: 'Home', href: '/dashboard', icon: House },
-  { label: 'Engagements', href: '/engagements', icon: Briefcase },
-  { label: 'Invoices', href: '/invoices', icon: Receipt },
-  { label: 'Quotes', href: '/quotes', icon: Scroll },
-  { label: 'Receipts', href: '/receipts', icon: CheckSquareOffset },
-  { label: 'Recurring', href: '/recurring-invoices', icon: ArrowsClockwise },
-  { label: 'Clients', href: '/clients', icon: Users },
+/*
+ * Four places, not seven.
+ *
+ * "Money" is one destination with four views (invoices, quotes, receipts,
+ * recurring), switched with <DocTabs /> at the top of each list page. Phones
+ * already worked this way; the tablet rail and desktop sidebar now match,
+ * so the app has one mental model on every screen size.
+ */
+export const MONEY_TABS = [
+  { label: 'Invoices', href: '/invoices' },
+  { label: 'Quotes', href: '/quotes' },
+  { label: 'Receipts', href: '/receipts' },
+  { label: 'Recurring', href: '/recurring-invoices' },
 ] as const;
+
+export const NAV_ITEMS = [
+  {
+    label: 'Home',
+    href: '/dashboard',
+    match: ['/dashboard'],
+    icon: House,
+  },
+  {
+    label: 'Money',
+    href: '/invoices',
+    match: MONEY_TABS.map((tab) => tab.href),
+    icon: Receipt,
+  },
+  {
+    label: 'Engagements',
+    href: '/engagements',
+    match: ['/engagements'],
+    icon: Briefcase,
+  },
+  {
+    label: 'Clients',
+    href: '/clients',
+    match: ['/clients'],
+    icon: Users,
+  },
+] as const;
+
+/** One list of "create" actions for the + sheet, the palette and shortcuts. */
+export const CREATE_ITEMS = [
+  { label: 'New invoice', href: '/invoices/new', icon: Receipt },
+  { label: 'New quote', href: '/quotes/new', icon: Scroll },
+  { label: 'New recurring schedule', href: '/recurring-invoices/new', icon: ArrowsClockwise },
+  { label: 'Add client', href: '/clients/new', icon: UserPlus },
+  { label: 'Add contact', href: '/clients/contacts/new', icon: AddressBook },
+] as const;
+
+export function matchesPath(pathname: string, prefixes: readonly string[]): boolean {
+  return prefixes.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}

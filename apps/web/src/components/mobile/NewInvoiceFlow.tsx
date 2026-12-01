@@ -13,6 +13,7 @@
  */
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useToast } from '@/components/ui/Toast';
 import { useEffect, useRef, useState } from 'react';
 import {Check, UserPlus, X} from 'lucide-react';
 import {BagCharacter} from '@/components/brand';
@@ -49,6 +50,7 @@ const daysBetween = (fromIso: string, toIso: string) => {
 
 export function NewInvoiceFlow({draft}: { draft: InvoiceDraft }) {
     const router = useRouter();
+    const { toast } = useToast();
     const [step, setStep] = useState(0);
     const [query, setQuery] = useState('');
     const [pickDate, setPickDate] = useState(false);
@@ -100,7 +102,9 @@ export function NewInvoiceFlow({draft}: { draft: InvoiceDraft }) {
 
     async function saveOnly() {
         const id = await draft.saveDraft();
-        if (id !== null) router.push(id ? `/invoices/${id}` : '/invoices');
+        if (id === null) return;
+        toast({ tone: 'success', title: 'Draft saved' });
+        router.push(id ? `/invoices/${id}` : '/invoices');
     }
 
     return (

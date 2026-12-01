@@ -72,6 +72,10 @@ export const metadata: Metadata = {
 
   manifest: '/manifest.json',
 
+  icons: {
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }],
+  },
+
   openGraph: {
     title: 'Freelancer Invoicing & Payment Software | Bagg',
     description: siteDescription,

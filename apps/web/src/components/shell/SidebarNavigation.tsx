@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { ShieldCheckIcon } from '@phosphor-icons/react/ssr';
 
 import { cn } from '@/lib/cn';
-import { NAV_ITEMS } from '@/components/mobile/navItems';
+import { NAV_ITEMS, matchesPath } from '@/components/mobile/navItems';
 
 function isRouteActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -56,7 +56,7 @@ export function SidebarNavigation({
       <ul className="space-y-2">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
-          const active = isRouteActive(pathname, item.href);
+          const active = matchesPath(pathname, item.match);
 
           return (
             <li key={item.href}>

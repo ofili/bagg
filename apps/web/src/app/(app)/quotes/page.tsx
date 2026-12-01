@@ -1,9 +1,11 @@
+
 'use client';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ChatDots, Plus } from '@phosphor-icons/react';
+
 import { BagCharacter } from '@/components/brand';
 import { type QuoteCardData } from '@/components/mobile/QuoteCard';
 import { QuoteRow } from '@/components/mobile/QuoteRow';
@@ -25,13 +27,14 @@ import {
   type ColumnDef,
   Pagination,
   TableToolbar,
+  useToast,
 } from '@/components/ui';
 
 import { PageContainer } from '@/components/ui/PageContainer';
 import { PageHeader } from '@/components/ui/PageHeader';
 
 import { useDataTable } from '@/hooks/useDataTable';
-import {cn} from "@/lib/cn";
+import { cn } from '@/lib/cn';
 
 const API_BASE = '/api';
 
@@ -51,11 +54,17 @@ interface QuoteSendResult {
   whatsapp_share_url?: string | null;
 }
 
+interface QuoteConversionResult {
+  id?: string;
+  invoice_number: string;
+}
+
 async function responseError(
   response: Response,
   fallback: string,
 ): Promise<Error> {
   const body = await response.json().catch(() => ({}));
+
   return new Error(body.detail || body.message || fallback);
 }
 
@@ -74,6 +83,7 @@ const QUOTE_STATUS_CHIPS = [
 
 export default function QuotesPage() {
   const router = useRouter();
+  const { toast } = useToast();
 
   const table = useDataTable<QuoteCardData>({
     endpoint: '/quotes',
@@ -82,19 +92,25 @@ export default function QuotesPage() {
     defaultPerPage: 20,
   });
 
-  useEffect(() => {
-    const s = new URLSearchParams(window.location.search).get('status');
-    if (s) table.setFilter('status', s);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [convertingId, setConvertingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  const [deliveryQuote, setDeliveryQuote] = useState<QuoteCardData | null>(null);
+  const [deliveryQuote, setDeliveryQuote] =
+    useState<QuoteCardData | null>(null);
+
   const [deliveryEmail, setDeliveryEmail] = useState('');
   const [deliveryBusy, setDeliveryBusy] = useState(false);
+
+  useEffect(() => {
+    const status = new URLSearchParams(window.location.search).get('status');
+
+    if (status) {
+      table.setFilter('status', status);
+    }
+
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openDeliveryDialog = (quote: QuoteCardData) => {
     setNotice(null);
@@ -104,16 +120,18 @@ export default function QuotesPage() {
 
   const closeDeliveryDialog = () => {
     if (deliveryBusy) return;
+
     setDeliveryQuote(null);
     setDeliveryEmail('');
   };
 
-    const handleDeliverQuote = async (method: DeliveryMethod) => {
+  const handleDeliverQuote = async (method: DeliveryMethod) => {
     if (!deliveryQuote || deliveryBusy) return;
 
     const quote = deliveryQuote;
     const email = deliveryEmail.trim();
 
+    // Validate email before making any API requests.
     if (method === 'email') {
       if (!email) {
         setNotice({
@@ -144,6 +162,7 @@ export default function QuotesPage() {
       setNotice(null);
 
       // Persist a newly entered email before asking the backend to send.
+      // This preserves the P15-02 correction.
       if (
         method === 'email' &&
         email !== (quote.client_email || '').trim()
@@ -152,7 +171,9 @@ export default function QuotesPage() {
           `${API_BASE}/clients/${quote.client_id}`,
           {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+            },
             credentials: 'include',
             body: JSON.stringify({ email }),
           },
@@ -166,14 +187,20 @@ export default function QuotesPage() {
         }
       }
 
-      const response = await fetch(`${API_BASE}/quotes/${quote.id}/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          send_email: method === 'email',
-        }),
-      });
+      // Request quote delivery.
+      const response = await fetch(
+        `${API_BASE}/quotes/${quote.id}/send`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          body: JSON.stringify({
+            send_email: method === 'email',
+          }),
+        },
+      );
 
       const result = (await response
         .json()
@@ -188,17 +215,21 @@ export default function QuotesPage() {
       }
 
       if (method === 'email') {
+        // Do not report success unless the backend confirms that the
+        // email was actually sent or successfully queued.
         if (result.email_sent) {
-          setNotice({
-            kind: 'success',
-            text: `Quote ${quote.quote_number} emailed successfully to ${
+          toast({
+            tone: 'success',
+            title: 'Quote sent',
+            description: `Quote ${quote.quote_number} emailed successfully to ${
               result.recipient_email || email
             }.`,
           });
         } else if (result.email_queued) {
-          setNotice({
-            kind: 'success',
-            text: `Quote ${quote.quote_number} has been queued for email delivery to ${
+          toast({
+            tone: 'success',
+            title: 'Quote queued',
+            description: `Quote ${quote.quote_number} has been queued for email delivery to ${
               result.recipient_email || email
             }.`,
           });
@@ -209,6 +240,7 @@ export default function QuotesPage() {
           );
         }
       } else {
+        // WhatsApp delivery requires a valid share URL.
         if (!result.whatsapp_share_url) {
           whatsappTab?.close();
 
@@ -221,17 +253,19 @@ export default function QuotesPage() {
         if (whatsappTab) {
           whatsappTab.location.href = result.whatsapp_share_url;
         } else {
+          // Popup was blocked. Fall back to current-tab navigation.
           window.location.href = result.whatsapp_share_url;
         }
 
-        setNotice({
-          kind: 'success',
-          text: `Quote ${quote.quote_number} is ready to share via WhatsApp. Review the message and send it to the client.`,
+        toast({
+          tone: 'success',
+          title: 'Quote ready to share',
+          description: `Quote ${quote.quote_number} is ready to share via WhatsApp. Review the message and send it to the client.`,
         });
       }
 
-      // Close directly; closeDeliveryDialog() intentionally refuses to close
-      // while deliveryBusy is true.
+      // Close directly; closeDeliveryDialog() intentionally refuses to
+      // close while deliveryBusy is true.
       setDeliveryQuote(null);
       setDeliveryEmail('');
 
@@ -268,26 +302,32 @@ export default function QuotesPage() {
       if (!response.ok) {
         throw await responseError(
           response,
-          'Could not convert this quotes to an invoice.',
+          'Could not convert this quote to an invoice.',
         );
       }
 
-      const invoice = await response.json();
+      const invoice =
+        (await response.json()) as QuoteConversionResult;
 
-      setNotice({
-        kind: 'success',
-        text: `Quote ${quote.quote_number} is now invoice ${invoice.invoice_number}.`,
+      toast({
+        tone: 'success',
+        title: 'Quote converted',
+        description: `Quote ${quote.quote_number} is now invoice ${invoice.invoice_number}.`,
       });
 
       await table.reload();
-      window.setTimeout(() => router.push('/invoices'), 1500);
+
+      // Navigate directly to the generated invoice when its ID is available.
+      router.push(
+        invoice.id ? `/invoices/${invoice.id}` : '/invoices',
+      );
     } catch (error: unknown) {
       setNotice({
         kind: 'error',
         text:
           error instanceof Error
             ? error.message
-            : 'Network error while converting the quotes.',
+            : 'Network error while converting the quote.',
       });
     } finally {
       setConvertingId(null);
@@ -308,9 +348,12 @@ export default function QuotesPage() {
           >
             {quote.quote_number}
           </Link>
+
           {(quote.comment_count ?? 0) > 0 && (
             <span
-              title={`${quote.comment_count} comment${(quote.comment_count ?? 0) > 1 ? 's' : ''}`}
+              title={`${quote.comment_count} comment${
+                (quote.comment_count ?? 0) > 1 ? 's' : ''
+              }`}
               className="inline-flex items-center gap-1 rounded-small border-brut-thin border-ink bg-surface-tint px-1.5 py-0.5 text-caption font-bold text-ink"
             >
               <ChatDots className="h-3 w-3 text-text-muted" />
@@ -344,6 +387,7 @@ export default function QuotesPage() {
         const expired =
           (quote.is_expired || quote.effective_status === 'expired') &&
           !['accepted', 'converted'].includes(quote.status);
+
         return (
           <span className={expired ? 'font-bold text-danger' : ''}>
             {formatDate(quote.expires_at)}
@@ -373,6 +417,7 @@ export default function QuotesPage() {
         const expired =
           (quote.is_expired || quote.effective_status === 'expired') &&
           !['accepted', 'converted'].includes(quote.status);
+
         return (
           <StatusPill
             status={
@@ -386,13 +431,21 @@ export default function QuotesPage() {
 
   const emptyState = (
     <Card tone="peach" className="space-y-4 p-8 text-center">
-      <BagCharacter size={48} mood="happy" className="mx-auto" decorative />
+      <BagCharacter
+        size={48}
+        mood="happy"
+        className="mx-auto"
+        decorative
+      />
+
       <h2 className="text-title">no quotes here</h2>
+
       <p className="mx-auto max-w-sm text-body text-text-soft">
         {table.search.trim() || table.filters['status']
           ? 'No quotes match your current search and filters.'
           : 'Create your first quotes with an expiry date and an optional upfront deposit.'}
       </p>
+
       <Link href="/quotes/new" className={buttonStyles({ size: 'lg' })}>
         <Plus aria-hidden className="h-4 w-4" />
         Create a quote
@@ -401,13 +454,13 @@ export default function QuotesPage() {
   );
 
   const renderMobileCard = (quote: QuoteCardData) => (
-      <QuoteRow
-          quote={quote}
-          sending={sendingId === quote.id}
-          converting={convertingId === quote.id}
-          onSend={openDeliveryDialog}
-          onConvert={(q) => void handleConvert(q)}
-      />
+    <QuoteRow
+      quote={quote}
+      sending={sendingId === quote.id}
+      converting={convertingId === quote.id}
+      onSend={openDeliveryDialog}
+      onConvert={(item) => void handleConvert(item)}
+    />
   );
 
   return (
@@ -419,7 +472,10 @@ export default function QuotesPage() {
         actions={
           <Link
             href="/quotes/new"
-            className={cn(buttonStyles({ variant: 'accent' }), 'hidden sm:inline-flex')}
+            className={cn(
+              buttonStyles({ variant: 'accent' }),
+              'hidden sm:inline-flex',
+            )}
           >
             <Plus aria-hidden className="h-4 w-4" />
             New quote
@@ -435,11 +491,10 @@ export default function QuotesPage() {
         </Alert>
       )}
 
-      {/* Unified Toolbar: Chips, Search */}
       <TableToolbar
         chips={QUOTE_STATUS_CHIPS}
         chipValue={table.filters['status'] || ''}
-        onChipChange={(v) => table.setFilter('status', v)}
+        onChipChange={(value) => table.setFilter('status', value)}
         chipLabel="Filter quotes by status"
         search={table.search}
         onSearchChange={table.setSearch}
@@ -456,7 +511,6 @@ export default function QuotesPage() {
         />
       )}
 
-      {/* DataTable */}
       <DataTable
         columns={columns}
         rows={table.data?.items ?? []}
@@ -472,7 +526,6 @@ export default function QuotesPage() {
         getRowHref={(quote) => `/quotes/${quote.id}`}
       />
 
-      {/* Pagination */}
       {table.data && (
         <Pagination
           page={table.page}
@@ -490,7 +543,7 @@ export default function QuotesPage() {
         title={
           deliveryQuote
             ? `Send quote ${deliveryQuote.quote_number}`
-            : 'Send quotes'
+            : 'Send quote'
         }
         className="max-h-[90dvh] overflow-y-auto"
       >
@@ -498,8 +551,10 @@ export default function QuotesPage() {
           <div className="space-y-4">
             <p className="text-body text-text-soft">
               Choose how to share this issued quote with{' '}
-              <strong>{deliveryQuote.client_name || 'your client'}</strong>.
-              Issuing the quote does not send it automatically.
+              <strong>
+                {deliveryQuote.client_name || 'your client'}
+              </strong>
+              . Issuing the quote does not send it automatically.
             </p>
 
             <Field
@@ -516,7 +571,9 @@ export default function QuotesPage() {
                   autoComplete="email"
                   placeholder="client@example.com"
                   value={deliveryEmail}
-                  onChange={(event) => setDeliveryEmail(event.target.value)}
+                  onChange={(event) =>
+                    setDeliveryEmail(event.target.value)
+                  }
                   {...fieldProps}
                 />
               )}
@@ -535,7 +592,7 @@ export default function QuotesPage() {
               <Button
                 zone="calm"
                 loading={deliveryBusy}
-                disabled={!deliveryEmail.trim()}
+                disabled={!deliveryEmail.trim() || deliveryBusy}
                 onClick={() => void handleDeliverQuote('email')}
               >
                 Send by email
@@ -545,6 +602,7 @@ export default function QuotesPage() {
                 zone="calm"
                 variant="outline"
                 loading={deliveryBusy}
+                disabled={deliveryBusy}
                 onClick={() => void handleDeliverQuote('whatsapp')}
               >
                 Share via WhatsApp

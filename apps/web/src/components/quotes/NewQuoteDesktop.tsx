@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useToast } from '@/components/ui/Toast';
 import { ArrowLeft } from '@phosphor-icons/react';
 import {
   LineItemsEditor,
@@ -53,6 +54,7 @@ const VALIDITY_OPTIONS = [7, 14, 30];
 
 export function NewQuoteDesktop() {
   const router = useRouter();
+  const { toast } = useToast();
 
   const [clients, setClients] = useState<ClientItem[]>([]);
   const [selectedClientId, setSelectedClientId] = useState('');
@@ -186,6 +188,7 @@ export function NewQuoteDesktop() {
         return;
       }
       const newQuote = await res.json();
+      toast({ tone: 'success', title: 'Quote created' });
       router.push(`/quotes/${newQuote.id}`);
     } catch {
       setErrorMsg('Network error while creating the quotes.');

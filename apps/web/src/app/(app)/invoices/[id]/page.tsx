@@ -37,6 +37,7 @@ import {
   StatusTimeline,
   type StatusEvent,
 } from '@/components/status';
+import { useToast, type ToastAction } from '@/components/ui/Toast';
 import {
   Alert,
   BaggSelect,
@@ -284,7 +285,13 @@ export default function InvoiceDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const { toast } = useToast();
+
+  // Success messages are toasts: they stay visible while the page reloads
+  // its data and do not push the layout down. Errors stay inline because
+  // they belong next to the action that failed.
+  const notify = (title: string, action?: ToastAction) =>
+    toast({ tone: 'success', title, action });
   const [copied, setCopied] = useState(false);
 
   const [showReceiptModal, setShowReceiptModal] = useState(false);
@@ -501,7 +508,7 @@ export default function InvoiceDetailPage() {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       setActionError(null);
-      setActionNotice('Invoice link copied.');
+      notify('Invoice link copied.');
 
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -581,7 +588,7 @@ export default function InvoiceDetailPage() {
       }
 
       setShowReceiptModal(false);
-      setActionNotice('Payment recorded successfully.');
+      notify('Payment recorded successfully.');
       await loadInvoice();
     } catch (err: unknown) {
       setFormError(
@@ -598,7 +605,6 @@ export default function InvoiceDetailPage() {
     try {
       setConfirmingClaimId(claim.id);
       setActionError(null);
-      setActionNotice(null);
 
       const response = await fetch(
         `${API_BASE}/invoices/${invoice.id}/claims/${claim.id}/confirm`,
@@ -614,7 +620,7 @@ export default function InvoiceDetailPage() {
         throw await readError(response, 'Failed to confirm claim.');
       }
 
-      setActionNotice('Payment claim confirmed.');
+      notify('Payment claim confirmed.');
       await loadInvoice();
     } catch (err: unknown) {
       setActionError(
@@ -660,7 +666,7 @@ export default function InvoiceDetailPage() {
 
       setRejectingClaim(null);
       setRejectClaimReason('');
-      setActionNotice('Payment claim rejected.');
+      notify('Payment claim rejected.');
       await loadInvoice();
     } catch (err: unknown) {
       setActionError(
@@ -679,7 +685,6 @@ export default function InvoiceDetailPage() {
     try {
       setSendingInvoice(true);
       setActionError(null);
-      setActionNotice(null);
 
       const response = await fetch(
         `${API_BASE}/invoices/${invoice.id}/finalize`,
@@ -696,9 +701,12 @@ export default function InvoiceDetailPage() {
         );
       }
 
-      setActionNotice(
-        `Invoice ${invoice.invoice_number} approved and issued. It has not been sent to the client.`,
-      );
+      toast({
+        tone: 'success',
+        title: `Invoice ${invoice.invoice_number} issued`,
+        description: 'It has not been sent to the client yet.',
+        action: { label: 'Send to client', onClick: openInvoiceDelivery },
+      });
 
       await loadInvoice();
     } catch (err: unknown) {
@@ -717,7 +725,6 @@ export default function InvoiceDetailPage() {
 
     setDeliveryEmail(invoice.client_email?.trim() || '');
     setActionError(null);
-    setActionNotice(null);
     setShowDeliveryDialog(true);
   };
 
@@ -771,7 +778,6 @@ export default function InvoiceDetailPage() {
     try {
       setSendingInvoice(true);
       setActionError(null);
-      setActionNotice(null);
 
       if (
         method === 'email' &&
@@ -828,13 +834,13 @@ export default function InvoiceDetailPage() {
 
       if (method === 'email') {
         if (result.email_sent) {
-          setActionNotice(
+          notify(
             `Invoice ${invoice.invoice_number} emailed successfully to ${
               result.recipient_email || email
             }.`,
           );
         } else if (result.email_queued) {
-          setActionNotice(
+          notify(
             `Invoice ${invoice.invoice_number} has been queued for email delivery to ${
               result.recipient_email || email
             }.`,
@@ -861,7 +867,7 @@ export default function InvoiceDetailPage() {
           window.location.href = result.whatsapp_url;
         }
 
-        setActionNotice(
+        notify(
           'Invoice is ready to share on WhatsApp. Review the message and send it to the client.',
         );
       }
@@ -906,7 +912,7 @@ export default function InvoiceDetailPage() {
 
       setShowRecallDialog(false);
       setRecallReason('');
-      setActionNotice(
+      notify(
         'Invoice recalled successfully and returned to draft.',
       );
 
@@ -955,7 +961,7 @@ export default function InvoiceDetailPage() {
       }
 
       setShowWhtDialog(false);
-      setActionNotice('WHT credit note number recorded.');
+      notify('WHT credit note number recorded.');
       await loadInvoice();
     } catch (err: unknown) {
       setActionError(
@@ -998,7 +1004,7 @@ export default function InvoiceDetailPage() {
       }
 
       window.open(result.whatsapp_url, '_blank');
-      setActionNotice('WhatsApp reminder opened.');
+      notify('WhatsApp reminder opened.');
     } catch (err: unknown) {
       setActionError(
         err instanceof Error
@@ -1038,7 +1044,7 @@ export default function InvoiceDetailPage() {
         );
       }
 
-      setActionNotice('New public share link generated.');
+      notify('New public share link generated.');
       await loadInvoice();
     } catch (err: unknown) {
       setActionError(
@@ -1366,16 +1372,6 @@ export default function InvoiceDetailPage() {
           onDismiss={() => setActionError(null)}
         >
           {actionError}
-        </Alert>
-      )}
-
-      {actionNotice && (
-        <Alert
-          variant="success"
-          dismissible
-          onDismiss={() => setActionNotice(null)}
-        >
-          {actionNotice}
         </Alert>
       )}
 

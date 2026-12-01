@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#FF7A1A" />
+    <title>You're offline | Bagg</title>
+    <style>
+      :root {
+        --bg: #fff8ee;
+        --surface: #ffffff;
+        --ink: #3a1f0a;
+        --soft: #6b4a32;
+        --mango: #ff7a1a;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #1a110a;
+          --surface: #2a1c12;
+          --ink: #fff8ee;
+          --soft: #d8c3ad;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+      }
+      main {
+        width: 100%;
+        max-width: 420px;
+        padding: 28px 24px;
+        text-align: center;
+        background: var(--surface);
+        border: 2px solid var(--ink);
+        border-radius: 16px;
+        box-shadow: 4px 4px 0 0 var(--ink);
+      }
+      img { width: 88px; height: 88px; border-radius: 20px; }
+      h1 { margin: 16px 0 8px; font-size: 24px; line-height: 1.2; font-weight: 800; }
+      p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--soft); }
+      button {
+        margin-top: 24px;
+        min-height: 48px;
+        padding: 0 24px;
+        font: inherit;
+        font-weight: 800;
+        color: #3a1f0a;
+        background: var(--mango);
+        border: 2px solid var(--ink);
+        border-radius: 12px;
+        box-shadow: 3px 3px 0 0 var(--ink);
+        cursor: pointer;
+      }
+      button:active { transform: translate(2px, 2px); box-shadow: none; }
+      button:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/icons/icon-192.png" alt="" width="88" height="88" />
+      <h1>You're offline</h1>
+      <p>
+        Bagg needs a connection to load your invoices and clients.
+        Everything you saved is safe, we just can't reach it right now.
+      </p>
+      <button type="button" id="retry">Try again</button>
+    </main>
+    <script>
+      document.getElementById('retry').addEventListener('click', function () {
+        location.reload();
+      });
+      window.addEventListener('online', function () {
+        location.reload();
+      });
+    </script>
+  </body>
+</html>

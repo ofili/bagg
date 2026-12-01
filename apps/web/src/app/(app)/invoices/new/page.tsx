@@ -7,6 +7,7 @@
  */
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useToast } from '@/components/ui/Toast';
 import Link from 'next/link';
 import { ArrowLeftIcon } from '@phosphor-icons/react';
 import { InvoiceDocument, LineItemsEditor } from '@/components/invoice';
@@ -36,6 +37,7 @@ import { cleanAmount } from '@/lib/amount';
 
 export default function NewInvoicePage() {
   const router = useRouter();
+  const { toast } = useToast();
   const draft = useInvoiceDraft();
   const [previewOpen, setPreviewOpen] = useState(false);
   const [showClientModal, setShowClientModal] = useState(false);
@@ -46,7 +48,12 @@ export default function NewInvoicePage() {
 
   const handleSaveDraft = async () => {
     const id = await draft.saveDraft();
-    if (id !== null) router.push('/invoices');
+    if (id === null) return;
+
+    // Same as the phone flow: land on the invoice you just made, where the
+    // next step (review, issue, send) is, not on the list.
+    toast({ tone: 'success', title: 'Draft saved' });
+    router.push(id ? `/invoices/${id}` : '/invoices');
   };
 
   return (
