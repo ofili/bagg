@@ -1,19 +1,21 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.errors import NotFoundException
-
+from app.domains.auth.dependencies import (
+    get_current_user_and_workspace,
+    get_session_token,
+)
+from app.domains.auth.service import AuthService
+from app.domains.onboarding.service import OnboardingService
+from app.domains.workspaces.models import Workspace
 from app.domains.workspaces.schemas import (
+    WorkspaceOnboardingRequest,
     WorkspaceResponse,
     WorkspaceUpdate,
-    WorkspaceOnboardingRequest,
 )
-from app.domains.workspaces.models import Workspace
-from app.domains.auth.dependencies import get_current_user_and_workspace
-
-from app.domains.onboarding.service import OnboardingService
-
 
 router = APIRouter(
     prefix="/workspaces",
@@ -43,6 +45,69 @@ def build_workspace_response(ws: Workspace) -> WorkspaceResponse:
         next_quote_number=ws.next_quote_number,
         next_receipt_number=ws.next_receipt_number,
     )
+
+
+@router.get(
+    "",
+    response_model=list[WorkspaceResponse],
+)
+async def list_workspaces(
+    auth_data=Depends(get_current_user_and_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """List workspaces owned by the authenticated user."""
+
+    if not auth_data:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Please sign in.",
+        )
+
+    user, _active_workspace = auth_data
+
+    result = await db.execute(
+        select(Workspace)
+        .where(Workspace.owner_id == user.id)
+        .order_by(Workspace.created_at.asc())
+    )
+
+    return [build_workspace_response(workspace) for workspace in result.scalars().all()]
+
+
+@router.post(
+    "/{workspace_id}/activate",
+    response_model=WorkspaceResponse,
+)
+async def activate_workspace(
+    workspace_id: str,
+    request: Request,
+    auth_data=Depends(get_current_user_and_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """Activate an owned workspace in the current browser session."""
+
+    if not auth_data:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Please sign in.",
+        )
+
+    user, _current_workspace = auth_data
+    session_token = get_session_token(request)
+
+    workspace = await AuthService(db).activate_workspace(
+        raw_session_token=session_token or "",
+        user_id=user.id,
+        workspace_id=workspace_id,
+    )
+
+    if workspace is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workspace not found.",
+        )
+
+    return build_workspace_response(workspace)
 
 
 @router.post(

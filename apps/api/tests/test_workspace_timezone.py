@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -40,7 +40,7 @@ def test_workspace_update_rejects_invalid_timezone():
 
 
 def test_business_today_uses_workspace_timezone():
-    instant = datetime(2026, 1, 1, 23, 30, tzinfo=timezone.utc)
+    instant = datetime(2026, 1, 1, 23, 30, tzinfo=UTC)
 
     assert business_today("Africa/Lagos", now=instant).isoformat() == "2026-01-02"
     assert business_today("UTC", now=instant).isoformat() == "2026-01-01"

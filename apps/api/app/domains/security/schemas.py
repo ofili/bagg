@@ -1,12 +1,12 @@
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class StepUpRequest(BaseModel):
     purpose: str = Field(min_length=1, max_length=80)
-    resource_type: Optional[str] = Field(default=None, max_length=80)
-    resource_id: Optional[str] = Field(default=None, max_length=160)
+    resource_type: str | None = Field(default=None, max_length=80)
+    resource_id: str | None = Field(default=None, max_length=160)
     payload: dict[str, Any]
 
 
@@ -15,7 +15,7 @@ class StepUpRequestResponse(BaseModel):
     operation_id: str
     expires_in_seconds: int
     message: str
-    code: Optional[str] = None
+    code: str | None = None
 
 
 class StepUpVerifyRequest(BaseModel):
@@ -29,8 +29,8 @@ class SecurityAuditResponse(BaseModel):
     id: str
     event_type: str
     outcome: str
-    resource_type: Optional[str] = None
-    resource_id: Optional[str] = None
+    resource_type: str | None = None
+    resource_id: str | None = None
     created_at: Any
 
 

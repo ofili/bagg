@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -95,7 +95,7 @@ class DocumentArtifactService:
             content_type="application/pdf",
         )
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         artifact = DocumentArtifact(
             workspace_id=identity.workspace_id,
             document_type=identity.document_type,

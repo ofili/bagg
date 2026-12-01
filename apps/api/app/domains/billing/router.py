@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from fastapi import (
@@ -14,46 +14,43 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.domains.workspaces.models import Workspace
-from app.domains.workspaces.dependencies import resolve_active_workspace
-
 from app.domains.billing.catalog import (
-    CURRENCY,
-    PLAN_PRICING,
-    COMING_SOON_PLANS,
     CREDIT_PACK_PRICING,
+    CURRENCY,
     FREE_TIER_MONTHLY_SENDS_LIMIT,
+    PLAN_PRICING,
     get_plan_price,
 )
+from app.domains.billing.checkout_service import (
+    _paystack_plan_code,
+    apply_reconciliation_result,
+    create_billing_checkout,
+    get_checkout_reconciliation_snapshot,
+)
+from app.domains.billing.models import BillingCheckout
+from app.domains.billing.repository import BillingRepository
 from app.domains.billing.schemas import (
-    SubscriptionResponse,
-    CreditBalanceResponse,
-    CreditLedgerResponse,
     CheckoutRequest,
     CheckoutResponse,
     CheckoutStatusResponse,
+    CreditBalanceResponse,
+    CreditLedgerResponse,
     CreditPackPurchaseRequest,
-    SubscriptionCancelResponse,
     PlanCatalogueItem,
     PlanCatalogueResponse,
+    SubscriptionCancelResponse,
+    SubscriptionResponse,
 )
 from app.domains.billing.service import (
     get_credit_balance,
+    get_credit_history,
     get_free_sends_used_this_month,
     get_or_create_subscription,
-    get_credit_history,
 )
-from app.domains.billing.repository import BillingRepository
-from app.domains.billing.checkout_service import (
-    create_billing_checkout,
-    get_checkout_reconciliation_snapshot,
-    apply_reconciliation_result,
-    _paystack_plan_code,
-)
-from app.domains.billing.models import BillingCheckout
 from app.domains.entitlements.service import get_workspace_entitlements
+from app.domains.workspaces.dependencies import resolve_active_workspace
+from app.domains.workspaces.models import Workspace
 from app.integrations.paystack import PaystackClient, PaystackError
-
 
 router = APIRouter(
     prefix="/billing",
@@ -146,7 +143,7 @@ async def get_subscription(
     balance = await get_credit_balance(workspace.id, db)
     used = await get_free_sends_used_this_month(workspace.id, db)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     in_grace = sub.status == "past_due" and bool(
         sub.grace_period_end and now <= sub.grace_period_end

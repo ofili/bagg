@@ -3,8 +3,8 @@ import logging
 logger = logging.getLogger(__name__)
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
-from typing import Optional, cast
+from datetime import UTC, datetime, timedelta
+from typing import cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,17 +14,22 @@ from app.core.deposits import resolve_deposit_configuration
 from app.core.errors import BadRequestException, NotFoundException
 from app.core.money import calculate_invoice_totals, format_money
 from app.core.security import generate_share_token, hash_token
-from app.domains.activation.service import (record_quote_created, record_document_dispatched)
+from app.domains.activation.service import record_document_dispatched, record_quote_created
 from app.domains.audit.service import record_audit_event
-from app.domains.sharing.secrets import (
-    resolve_share_token,
-    store_share_token,
-)
 from app.domains.billing.service import (
     check_delivery_quota,
     consume_delivery_send,
 )
 from app.domains.documents.builders.quotes import build_quote_document
+from app.domains.documents.delivery import DocumentDeliveryStatus
+from app.domains.documents.generation import enqueue_document_generation
+from app.domains.engagements import service as engagements_service
+from app.domains.invoices import service as invoices_service
+from app.domains.lifecycle.service import (
+    record_document_first_view,
+    record_quote_invoice_linked,
+    transition_document,
+)
 from app.domains.quotes.acceptance import (
     CONSENT_TEXT,
     CONSENT_TEXT_VERSION,
@@ -32,15 +37,6 @@ from app.domains.quotes.acceptance import (
     build_terms_snapshot,
     hash_terms_snapshot,
     verify_terms_hash,
-)
-from app.domains.documents.generation import enqueue_document_generation
-from app.domains.documents.delivery import DocumentDeliveryStatus
-from app.domains.engagements import service as engagements_service
-from app.domains.invoices import service as invoices_service
-from app.domains.lifecycle.service import (
-    record_document_first_view,
-    record_quote_invoice_linked,
-    transition_document,
 )
 from app.domains.quotes.models import Quote, QuoteComment, QuoteLineItem, QuoteRevision
 from app.domains.quotes.repository import QuoteRepository
@@ -54,6 +50,10 @@ from app.domains.quotes.schemas import (
     QuoteReviseRequest,
     QuoteUpdate,
 )
+from app.domains.sharing.secrets import (
+    resolve_share_token,
+    store_share_token,
+)
 from app.domains.workspaces.models import Workspace
 from app.integrations.email import build_quote_email_payload
 from app.integrations.email_outbox import (
@@ -63,6 +63,7 @@ from app.integrations.email_outbox import (
     should_meter_document_send,
     supersede_active_document_emails,
 )
+
 
 def _quote_audit_snapshot(quote: Quote) -> dict:
     """Return an allowlisted snapshot of quote commercial state."""
@@ -95,7 +96,7 @@ class SendQuoteOutcome:
     quote: Quote
     email_sent: bool
     email_queued: bool
-    recipient_email: Optional[str]
+    recipient_email: str | None
     share_url: str
 
 
@@ -225,10 +226,10 @@ async def list_quotes(
     db: AsyncSession,
     workspace: Workspace,
     *,
-    client_id: Optional[str] = None,
-    status_filter: Optional[str] = None,
-    currency: Optional[str] = None,
-    search: Optional[str] = None,
+    client_id: str | None = None,
+    status_filter: str | None = None,
+    currency: str | None = None,
+    search: str | None = None,
     sort_by: str = "sequence_number",
     sort_order: str = "desc",
     page: int = 1,
@@ -273,7 +274,7 @@ async def get_acceptance_record(
         terms_hash=quote_obj.accepted_terms_hash,
         terms_snapshot=snapshot,
         hash_verified=verify_terms_hash(snapshot, quote_obj.accepted_terms_hash),
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(UTC),
     )
 
 
@@ -653,7 +654,7 @@ async def revise_quote(
 
     # A revision is a new draft version and must be finalized and shared again.
     quote_obj.version = old_version + 1
-    quote_obj.last_revised_at = datetime.now(timezone.utc)
+    quote_obj.last_revised_at = datetime.now(UTC)
 
     transition_document(
         db,
@@ -989,8 +990,6 @@ async def send_quote(
         dispatched = True
         quote_obj.email_delivery_status = DocumentDeliveryStatus.LINK_SHARED
 
-    old_status = quote_obj.status
-
     if dispatched:
         if quote_obj.status in {"issued", "sent"} and quote_obj.status == "issued":
             transition_document(
@@ -1004,7 +1003,7 @@ async def send_quote(
             )
 
         if quote_obj.sent_at is None:
-            quote_obj.sent_at = datetime.now(timezone.utc)
+            quote_obj.sent_at = datetime.now(UTC)
 
     if dispatched:
         await record_document_dispatched(
@@ -1088,7 +1087,7 @@ async def convert_quote_to_invoice(
 async def view_public_quote(
     db: AsyncSession,
     token: str,
-) -> tuple[Quote, Optional[str], Workspace]:
+) -> tuple[Quote, str | None, Workspace]:
     row = await QuoteRepository(db).get_public_for_update(token)
 
     if row is None:
@@ -1099,7 +1098,7 @@ async def view_public_quote(
     if quote_obj.status == "draft":
         raise NotFoundException("Quote not found or invalid link")
 
-    if first_view_recorded := record_document_first_view(
+    if record_document_first_view(
         db,
         document=quote_obj,
         document_type="quote",
@@ -1134,8 +1133,8 @@ async def accept_public_quote(
     db: AsyncSession,
     token: str,
     payload: QuoteAcceptRequest,
-    context: Optional[AcceptanceContext] = None,
-) -> tuple[Quote, Optional[str], Workspace]:
+    context: AcceptanceContext | None = None,
+) -> tuple[Quote, str | None, Workspace]:
     row = await QuoteRepository(db).get_public_for_update(token)
     if row is None:
         raise NotFoundException("Quote not found or invalid link")
@@ -1192,7 +1191,7 @@ async def accept_public_quote(
             metadata={"accepted_by_name": accepted_by_name},
         )
 
-        quote_obj.accepted_at = datetime.now(timezone.utc)
+        quote_obj.accepted_at = datetime.now(UTC)
         quote_obj.accepted_by_name = accepted_by_name
 
         # Evidence: what the client saw, what they agreed to, and where from.
@@ -1275,7 +1274,7 @@ async def decline_public_quote(
     db: AsyncSession,
     token: str,
     payload: QuoteDeclineRequest,
-) -> tuple[Quote, Optional[str], Workspace]:
+) -> tuple[Quote, str | None, Workspace]:
     row = await QuoteRepository(db).get_public_for_update(token)
     if row is None:
         raise NotFoundException("Quote not found or invalid link")
@@ -1316,7 +1315,7 @@ async def decline_public_quote(
         metadata={"reason": quote_obj.decline_reason},
     )
 
-    quote_obj.declined_at = datetime.now(timezone.utc)
+    quote_obj.declined_at = datetime.now(UTC)
 
     reason_suffix = (
         f': "{quote_obj.decline_reason}"' if quote_obj.decline_reason else "."
@@ -1357,7 +1356,7 @@ async def request_quote_review(
     db: AsyncSession,
     token: str,
     payload: QuoteReviewRequest,
-) -> tuple[Quote, Optional[str], Workspace]:
+) -> tuple[Quote, str | None, Workspace]:
     row = await QuoteRepository(db).get_public_for_update(token)
     if row is None:
         raise NotFoundException("Quote not found or invalid link")
@@ -1392,7 +1391,7 @@ async def request_quote_review(
         metadata={"reason": quote_obj.review_reason},
     )
 
-    quote_obj.review_requested_at = datetime.now(timezone.utc)
+    quote_obj.review_requested_at = datetime.now(UTC)
 
     reason_text = f' "{quote_obj.review_reason}"' if quote_obj.review_reason else ""
 
@@ -1438,7 +1437,7 @@ async def post_public_quote_comment(
     db: AsyncSession,
     token: str,
     payload: QuoteCommentCreate,
-) -> tuple[QuoteComment, Quote, Workspace, Optional[str], Optional[str]]:
+) -> tuple[QuoteComment, Quote, Workspace, str | None, str | None]:
     row = await QuoteRepository(db).get_public_with_workspace(token)
     if row is None:
         raise NotFoundException("Quote not found or invalid link")
@@ -1452,7 +1451,7 @@ async def post_public_quote_comment(
             "This quote is closed and no longer accepts comments."
         )
 
-    item_description: Optional[str] = None
+    item_description: str | None = None
     if payload.line_item_id:
         item = await QuoteRepository(db).get_line_item(
             quote_obj.id, payload.line_item_id
@@ -1479,7 +1478,7 @@ async def post_public_quote_comment(
     repository.add(comment)
 
     # Generate the comment ID before using it in the notification.
-    await db.flush()
+    await repository.flush()
 
     await _notify_workspace_owner(
         db,

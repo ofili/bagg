@@ -1,5 +1,4 @@
 from html import escape
-from typing import Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,7 +90,7 @@ def enqueue_expense_approval_link(
     expense_id: str,
     recipient: str,
     business_name: str,
-    client_name: Optional[str],
+    client_name: str | None,
     description: str,
     formatted_amount: str,
     share_url: str,
@@ -121,7 +120,7 @@ def enqueue_scope_change_approval_link(
     change_request_id: str,
     recipient: str,
     business_name: str,
-    client_name: Optional[str],
+    client_name: str | None,
     title: str,
     formatted_delta: str,
     share_url: str,

@@ -1,6 +1,7 @@
-from sqlalchemy import Column, String, DateTime, ForeignKey, Index, JSON
-from sqlalchemy.sql import func
 import uuid
+
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Index, String
+from sqlalchemy.sql import func
 
 from app.core.database import Base
 

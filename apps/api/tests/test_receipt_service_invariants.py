@@ -1,23 +1,22 @@
 """Tests pinning down invariants for payment confirmation in receipts/service.py."""
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
+
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal
 from app.core.errors import BadRequestException
 from app.domains.auth.models import User
+from app.domains.clients.models import Client
 from app.domains.invoices.models import Invoice
 from app.domains.receipts.models import Receipt
 from app.domains.receipts.service import (
-    confirm_payment,
+    LATE_PAYMENT_SOURCE,
     _Payment,
     _payment_notification_content,
-    LATE_PAYMENT_SOURCE,
+    confirm_payment,
 )
 from app.domains.workspaces.models import Workspace
-from app.domains.clients.models import Client
 
 
 @pytest.mark.asyncio
@@ -96,7 +95,7 @@ async def test_confirm_payment_invariants_lifecycle():
     - Full payment clears balance and transitions invoice to paid.
     """
     async with AsyncSessionLocal() as db:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         uid = f"inv-{now.timestamp()}"
         user = User(
             id=f"user_{uid}",

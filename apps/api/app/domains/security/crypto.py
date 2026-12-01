@@ -35,7 +35,7 @@ def hash_verification_code(
     purpose: str,
     user_id: str,
 ) -> str:
-    message = f"{purpose}:{user_id}:{code.strip()}".encode("utf-8")
+    message = f"{purpose}:{user_id}:{code.strip()}".encode()
 
     return hmac.new(
         _security_secret(),
@@ -45,7 +45,7 @@ def hash_verification_code(
 
 
 def hash_recovery_code(code: str) -> str:
-    message = f"recovery:{code.strip()}".encode("utf-8")
+    message = f"recovery:{code.strip()}".encode()
 
     return hmac.new(
         _security_secret(),

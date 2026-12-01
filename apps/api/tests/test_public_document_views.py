@@ -4,20 +4,19 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
+from app.core import rate_limit as rate_limit_module
 from app.core.database import AsyncSessionLocal
+from app.domains.invoices import router as invoice_router
 from app.domains.lifecycle.models import DocumentStatusEvent
 from app.domains.notifications.models import Notification
+from app.domains.quotes import router as quote_router
+from app.domains.receipts import router as receipt_router
 from app.main import app
 from tests.helpers import (
     authenticate_test_user,
     create_sent_invoice,
     create_sent_quote,
 )
-from app.core import rate_limit as rate_limit_module
-from app.domains.invoices import router as invoice_router
-from app.domains.quotes import router as quote_router
-from app.domains.receipts import router as receipt_router
-
 
 PUBLIC_DOCUMENT_READ_ENDPOINTS = [
     ("/invoices/share/{token}", "invoice-portal"),

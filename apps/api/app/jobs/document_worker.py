@@ -7,27 +7,25 @@ import random
 import signal
 import socket
 import uuid
-
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
 from sqlalchemy import and_, case, or_, select
 
 import app.models  # noqa: F401
-
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.domains.documents.artifacts.identity import ArtifactIdentity
 from app.domains.documents.artifacts.service import DocumentArtifactService
 from app.domains.documents.models import DocumentGenerationJob
+from app.domains.documents.renderers.reportlab_pdf import (
+    ReportLabDocumentRenderer,
+)
 from app.domains.documents.schemas import (
     InvoiceDocument,
     QuoteDocument,
     ReceiptDocument,
-)
-from app.domains.documents.renderers.reportlab_pdf import (
-    ReportLabDocumentRenderer,
 )
 
 logger = logging.getLogger("bagg.document-worker")
@@ -43,7 +41,7 @@ class ClaimedDocumentJob:
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 async def claim_batch() -> list[ClaimedDocumentJob]:
@@ -52,56 +50,55 @@ async def claim_batch() -> list[ClaimedDocumentJob]:
 
     claimed: list[ClaimedDocumentJob] = []
 
-    async with AsyncSessionLocal() as db:
-        async with db.begin():
-            statement = (
-                select(DocumentGenerationJob)
-                .where(
-                    or_(
-                        and_(
-                            DocumentGenerationJob.status == "pending",
-                            DocumentGenerationJob.available_at <= now,
-                        ),
-                        and_(
-                            DocumentGenerationJob.status == "processing",
-                            or_(
-                                DocumentGenerationJob.locked_at.is_(None),
-                                DocumentGenerationJob.locked_at < lease_expiry,
-                            ),
-                        ),
-                    )
-                )
-                .order_by(
-                    case(
-                        (DocumentGenerationJob.status == "processing", 0),
-                        else_=1,
+    async with AsyncSessionLocal() as db, db.begin():
+        statement = (
+            select(DocumentGenerationJob)
+            .where(
+                or_(
+                    and_(
+                        DocumentGenerationJob.status == "pending",
+                        DocumentGenerationJob.available_at <= now,
                     ),
-                    DocumentGenerationJob.available_at.asc(),
-                    DocumentGenerationJob.created_at.asc(),
+                    and_(
+                        DocumentGenerationJob.status == "processing",
+                        or_(
+                            DocumentGenerationJob.locked_at.is_(None),
+                            DocumentGenerationJob.locked_at < lease_expiry,
+                        ),
+                    ),
                 )
-                .limit(settings.DOCUMENT_WORKER_BATCH_SIZE)
-                .with_for_update(skip_locked=True)
             )
+            .order_by(
+                case(
+                    (DocumentGenerationJob.status == "processing", 0),
+                    else_=1,
+                ),
+                DocumentGenerationJob.available_at.asc(),
+                DocumentGenerationJob.created_at.asc(),
+            )
+            .limit(settings.DOCUMENT_WORKER_BATCH_SIZE)
+            .with_for_update(skip_locked=True)
+        )
 
-            result = await db.execute(statement)
-            jobs = result.scalars().all()
+        result = await db.execute(statement)
+        jobs = result.scalars().all()
 
-            for job in jobs:
-                token = uuid.uuid4().hex
+        for job in jobs:
+            token = uuid.uuid4().hex
 
-                job.status = "processing"
-                job.locked_at = now
-                job.locked_by = WORKER_ID
-                job.claim_token = token
-                job.attempts += 1
-                job.updated_at = now
+            job.status = "processing"
+            job.locked_at = now
+            job.locked_by = WORKER_ID
+            job.claim_token = token
+            job.attempts += 1
+            job.updated_at = now
 
-                claimed.append(
-                    ClaimedDocumentJob(
-                        job_id=job.id,
-                        claim_token=token,
-                    )
+            claimed.append(
+                ClaimedDocumentJob(
+                    job_id=job.id,
+                    claim_token=token,
                 )
+            )
 
     return claimed
 
@@ -110,7 +107,7 @@ def parse_document_snapshot(snapshot: dict):
     """Validate and reconstruct a renderer-ready immutable document snapshot."""
 
     if not isinstance(snapshot, dict):
-        raise ValueError("invalid_snapshot")
+        raise ValueError("invalid_snapshot")  # noqa: TRY004
 
     if snapshot.get("snapshot_schema_version") != 1:
         raise ValueError("unsupported_snapshot_version")
@@ -180,41 +177,40 @@ async def record_failure(
 ) -> None:
     now = utcnow()
 
-    async with AsyncSessionLocal() as db:
-        async with db.begin():
-            job = await db.get(
-                DocumentGenerationJob,
-                job_id,
-                with_for_update=True,
-            )
+    async with AsyncSessionLocal() as db, db.begin():
+        job = await db.get(
+            DocumentGenerationJob,
+            job_id,
+            with_for_update=True,
+        )
 
-            if (
-                job is None
-                or job.status != "processing"
-                or job.claim_token != claim_token
-            ):
-                return
+        if (
+            job is None
+            or job.status != "processing"
+            or job.claim_token != claim_token
+        ):
+            return
 
-            job.last_error_code = error_code[:100]
-            job.locked_at = None
-            job.locked_by = None
-            job.claim_token = None
-            job.updated_at = now
+        job.last_error_code = error_code[:100]
+        job.locked_at = None
+        job.locked_by = None
+        job.claim_token = None
+        job.updated_at = now
 
-            if permanent or job.attempts >= settings.DOCUMENT_WORKER_MAX_ATTEMPTS:
-                job.status = "failed"
-                job.completed_at = now
-                return
+        if permanent or job.attempts >= settings.DOCUMENT_WORKER_MAX_ATTEMPTS:
+            job.status = "failed"
+            job.completed_at = now
+            return
 
-            delay_index = min(
-                max(job.attempts - 1, 0),
-                len(RETRY_DELAYS) - 1,
-            )
-            base_delay = RETRY_DELAYS[delay_index]
-            jitter = random.uniform(0, base_delay * 0.2)
+        delay_index = min(
+            max(job.attempts - 1, 0),
+            len(RETRY_DELAYS) - 1,
+        )
+        base_delay = RETRY_DELAYS[delay_index]
+        jitter = random.uniform(0, base_delay * 0.2)
 
-            job.status = "pending"
-            job.available_at = now + timedelta(seconds=base_delay + jitter)
+        job.status = "pending"
+        job.available_at = now + timedelta(seconds=base_delay + jitter)
 
 
 async def record_success(
@@ -224,29 +220,28 @@ async def record_success(
 ) -> None:
     now = utcnow()
 
-    async with AsyncSessionLocal() as db:
-        async with db.begin():
-            job = await db.get(
-                DocumentGenerationJob,
-                job_id,
-                with_for_update=True,
-            )
+    async with AsyncSessionLocal() as db, db.begin():
+        job = await db.get(
+            DocumentGenerationJob,
+            job_id,
+            with_for_update=True,
+        )
 
-            if (
-                job is None
-                or job.status != "processing"
-                or job.claim_token != claim_token
-            ):
-                return
+        if (
+            job is None
+            or job.status != "processing"
+            or job.claim_token != claim_token
+        ):
+            return
 
-            job.status = "succeeded"
-            job.artifact_id = artifact_id
-            job.last_error_code = None
-            job.locked_at = None
-            job.locked_by = None
-            job.claim_token = None
-            job.completed_at = now
-            job.updated_at = now
+        job.status = "succeeded"
+        job.artifact_id = artifact_id
+        job.last_error_code = None
+        job.locked_at = None
+        job.locked_by = None
+        job.claim_token = None
+        job.completed_at = now
+        job.updated_at = now
 
 
 async def process_job(claim: ClaimedDocumentJob) -> None:
@@ -322,7 +317,7 @@ async def process_job(claim: ClaimedDocumentJob) -> None:
         # Leave the job processing. Its lease allows another worker to recover it.
         raise
 
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         error_code = type(exc).__name__[:100] or "document_generation_error"
 
         logger.error(
@@ -373,7 +368,7 @@ async def run_worker(stop_event: asyncio.Event) -> None:
                     stop_event.wait(),
                     timeout=settings.DOCUMENT_WORKER_POLL_SECONDS,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
             continue

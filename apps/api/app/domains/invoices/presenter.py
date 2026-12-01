@@ -1,5 +1,4 @@
 from datetime import date
-from typing import Optional
 from urllib.parse import quote
 
 from app.core.money import format_money
@@ -24,7 +23,7 @@ from app.domains.payments.schemas import PaymentClaimResponse
 
 
 def generate_whatsapp_share_url(
-    phone: Optional[str],
+    phone: str | None,
     client_name: str,
     invoice_number: str,
     total_formatted: str,
@@ -43,9 +42,9 @@ def generate_whatsapp_share_url(
 
 def map_invoice_to_response(
     inv: Invoice,
-    client_name: Optional[str] = None,
-    client_phone: Optional[str] = None,
-    client_email: Optional[str] = None,
+    client_name: str | None = None,
+    client_phone: str | None = None,
+    client_email: str | None = None,
     business_name: str = "Studio Bagg",
     base_url: str = "http://localhost:3000",
 ) -> InvoiceResponse:
@@ -169,7 +168,7 @@ def map_invoice_to_response(
 
 def map_public_invoice_view(
     invoice: Invoice,
-    client_name: Optional[str],
+    client_name: str | None,
     workspace,
 ) -> PublicInvoiceView:
     items_out = [

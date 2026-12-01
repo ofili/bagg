@@ -1,21 +1,21 @@
 import uuid
-from datetime import datetime, date, timezone
+from datetime import date
+
 from sqlalchemy import (
-    Column,
-    String,
-    Integer,
+    JSON,
     BigInteger,
     Boolean,
+    Column,
     Date,
     DateTime,
     ForeignKey,
     Index,
+    String,
     Text,
-    JSON,
-    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+
 from app.core.database import Base
 from app.core.references import generate_bagg_reference
 

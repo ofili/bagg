@@ -7,12 +7,12 @@ import hashlib
 import hmac
 import json
 import re
-from typing import Any, Dict
+from typing import Any
 
 from httpx import AsyncClient
 
 
-def sign_paystack(payload: Dict[str, Any], secret: str) -> tuple[bytes, str]:
+def sign_paystack(payload: dict[str, Any], secret: str) -> tuple[bytes, str]:
     """Serializes a webhook payload and returns its exact body and HMAC-SHA512 signature."""
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     signature = hmac.new(secret.encode("utf-8"), body, hashlib.sha512).hexdigest()
@@ -88,7 +88,7 @@ async def set_workspace_tier(workspace_id: str, tier: str = "creator_pro") -> No
         await session.commit()
 
 
-async def create_sent_invoice(client: AsyncClient, payload: Dict[str, Any]) -> Dict[str, Any]:
+async def create_sent_invoice(client: AsyncClient, payload: dict[str, Any]) -> dict[str, Any]:
     """Create a draft invoice, finalize it, then send it. Returns the sent invoice JSON."""
     inv_res = await client.post("/invoices", json=payload)
     assert inv_res.status_code == 201, inv_res.text
@@ -107,8 +107,8 @@ async def create_sent_invoice(client: AsyncClient, payload: Dict[str, Any]) -> D
 
 async def create_sent_quote(
     client: AsyncClient,
-    payload: Dict[str, Any],
-) -> Dict[str, Any]:
+    payload: dict[str, Any],
+) -> dict[str, Any]:
     """Create, finalize, and send a quote; return its full current representation."""
     q_res = await client.post("/quotes", json=payload)
     assert q_res.status_code == 201, q_res.text
@@ -140,7 +140,7 @@ async def authenticate_test_user(
     client: AsyncClient,
     email: str,
     full_name: str = "Bagg Test User",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Register a new test user and authenticate the client."""
 
     request = await client.post(
@@ -166,3 +166,39 @@ async def authenticate_test_user(
     client.cookies.set("bagg_session", session_token)
 
     return verification.json()
+
+
+async def create_payment_profile(
+    client: AsyncClient,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Complete step-up verification and create a payment profile."""
+
+    challenge_res = await client.post(
+        "/security/step-up/request",
+        json={
+            "purpose": "payment_profile_create",
+            "resource_type": "payment_profile",
+            "resource_id": None,
+            "payload": payload,
+        },
+    )
+    assert challenge_res.status_code == 202, challenge_res.text
+    challenge = challenge_res.json()
+
+    verify_res = await client.post(
+        "/security/step-up/verify",
+        json={
+            "challenge_id": challenge["challenge_id"],
+            "code": challenge["code"],
+        },
+    )
+    assert verify_res.status_code == 200, verify_res.text
+
+    res = await client.post(
+        "/payments/profiles",
+        json=payload,
+        headers={"X-Security-Challenge-ID": challenge["challenge_id"]},
+    )
+    assert res.status_code == 201, res.text
+    return res.json()

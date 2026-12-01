@@ -1,5 +1,4 @@
 from datetime import date
-from typing import Optional
 from urllib.parse import quote
 
 from app.core.config import settings
@@ -16,7 +15,7 @@ from app.domains.workspaces.models import Workspace
 
 
 def generate_quote_whatsapp_url(
-    phone: Optional[str],
+    phone: str | None,
     client_name: str,
     quote_number: str,
     total_formatted: str,
@@ -35,9 +34,9 @@ def generate_quote_whatsapp_url(
 
 def map_quote_to_response(
     quote_obj: Quote,
-    client_name: Optional[str] = None,
-    client_email: Optional[str] = None,
-    client_phone: Optional[str] = None,
+    client_name: str | None = None,
+    client_email: str | None = None,
+    client_phone: str | None = None,
     business_name: str = "Studio Bagg",
     base_url: str = settings.WEB_BASE_URL,
 ) -> QuoteResponse:
@@ -149,13 +148,13 @@ def map_quote_to_response(
 
 def map_public_quote_view(
     quote_obj: Quote,
-    client_name: Optional[str],
+    client_name: str | None,
     workspace: Workspace,
     *,
-    status: Optional[str] = None,
-    is_expired: Optional[bool] = None,
-    effective_status: Optional[str] = None,
-    show_badge: Optional[bool] = None,
+    status: str | None = None,
+    is_expired: bool | None = None,
+    effective_status: str | None = None,
+    show_badge: bool | None = None,
 ) -> PublicQuoteView:
     if is_expired is None:
         is_expired = quote_obj.expires_at < date.today() and quote_obj.status not in [
@@ -241,7 +240,7 @@ def map_quote_send_response(
     *,
     email_sent: bool,
     email_queued: bool = False,
-    recipient_email: Optional[str],
+    recipient_email: str | None,
     message: str,
 ) -> QuoteSendResponse:
     client = quote_obj.client if "client" in quote_obj.__dict__ else None

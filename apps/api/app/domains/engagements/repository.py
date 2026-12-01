@@ -1,6 +1,7 @@
-from typing import Optional, List
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.security import hash_token
 from app.domains.engagements.models import Engagement, ScopeChangeRequest
 
@@ -14,7 +15,7 @@ class EngagementRepository:
 
     async def get_by_id(
         self, workspace_id: str, engagement_id: str, for_update: bool = False
-    ) -> Optional[Engagement]:
+    ) -> Engagement | None:
         query = select(Engagement).where(
             Engagement.workspace_id == workspace_id,
             Engagement.id == engagement_id,
@@ -24,7 +25,7 @@ class EngagementRepository:
         result = await self.db.execute(query)
         return result.scalar_one_or_none()
 
-    async def get_by_quote_id(self, workspace_id: str, quote_id: str) -> Optional[Engagement]:
+    async def get_by_quote_id(self, workspace_id: str, quote_id: str) -> Engagement | None:
         query = select(Engagement).where(
             Engagement.workspace_id == workspace_id,
             Engagement.quote_id == quote_id,
@@ -32,7 +33,7 @@ class EngagementRepository:
         result = await self.db.execute(query)
         return result.scalar_one_or_none()
 
-    async def list_by_workspace(self, workspace_id: str) -> List[Engagement]:
+    async def list_by_workspace(self, workspace_id: str) -> list[Engagement]:
         query = (
             select(Engagement)
             .where(Engagement.workspace_id == workspace_id)
@@ -54,7 +55,7 @@ class ScopeChangeRepository:
         workspace_id: str,
         change_request_id: str,
         for_update: bool = False,
-    ) -> Optional[ScopeChangeRequest]:
+    ) -> ScopeChangeRequest | None:
         query = select(ScopeChangeRequest).where(
             ScopeChangeRequest.workspace_id == workspace_id,
             ScopeChangeRequest.id == change_request_id,
@@ -66,7 +67,7 @@ class ScopeChangeRepository:
 
     async def get_by_approval_token(
         self, token: str, for_update: bool = False
-    ) -> Optional[ScopeChangeRequest]:
+    ) -> ScopeChangeRequest | None:
         token_hash = hash_token(token)
         query = select(ScopeChangeRequest).where(
             ScopeChangeRequest.approval_token_hash == token_hash
@@ -78,7 +79,7 @@ class ScopeChangeRepository:
 
     async def list_by_engagement(
         self, workspace_id: str, engagement_id: str
-    ) -> List[ScopeChangeRequest]:
+    ) -> list[ScopeChangeRequest]:
         query = (
             select(ScopeChangeRequest)
             .where(

@@ -1,6 +1,6 @@
-from pydantic import BaseModel, ConfigDict
-from typing import List, Optional
 from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
 
 
 class ReminderJobResponse(BaseModel):
@@ -13,9 +13,9 @@ class ReminderJobResponse(BaseModel):
     status: str
     idempotency_key: str
     attempts: int
-    sent_at: Optional[datetime] = None
-    last_attempt_at: Optional[datetime] = None
-    error_message: Optional[str] = None
+    sent_at: datetime | None = None
+    last_attempt_at: datetime | None = None
+    error_message: str | None = None
     created_at: datetime
 
 
@@ -44,4 +44,4 @@ class ReminderSchedule(BaseModel):
 class ReminderSettings(BaseModel):
     workspace_id: str
     auto_remind: bool = True
-    schedules: List[ReminderSchedule]
+    schedules: list[ReminderSchedule]

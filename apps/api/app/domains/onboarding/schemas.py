@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.core.dates import validate_timezone_name
 
+
 class BusinessProfileUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

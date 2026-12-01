@@ -8,12 +8,11 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from app.core.database import AsyncSessionLocal
-from app.core.errors import BadRequestException
 from app.domains.invoices import service as invoice_service
 from app.domains.invoices.models import Invoice
 from app.domains.invoices.repository import InvoiceRepository
-from app.domains.payments.models import PaymentProfile
 from app.domains.payments import service as payment_service
+from app.domains.payments.models import PaymentProfile
 from app.domains.workspaces.models import Workspace
 from app.main import app
 from tests.helpers import login_code_for
@@ -181,8 +180,12 @@ async def test_explicit_profile_wins_over_default_and_missing_selection_captures
             ),
         )
 
-        assert profile_b["is_default"] is True
-        assert profile_a["is_default"] is False
+        profiles_res = await client.get("/payments/profiles")
+        assert profiles_res.status_code == 200, profiles_res.text
+        profiles_by_id = {p["id"]: p for p in profiles_res.json()}
+
+        assert profiles_by_id[profile_b["id"]]["is_default"] is True
+        assert profiles_by_id[profile_a["id"]]["is_default"] is False
 
         # Explicitly selected A must be used even though B is the default.
         invoice_a = await create_invoice(
@@ -220,60 +223,59 @@ async def test_explicit_profile_wins_over_default_and_missing_selection_captures
 
 @pytest.mark.asyncio
 async def test_profile_from_another_workspace_is_rejected_on_create_and_update():
-    async with authenticated_client() as (client_a, _):
-        async with authenticated_client() as (client_b, _):
-            foreign_profile = await create_profile(
-                client_b,
-                bank_profile(
-                    bank_name="Foreign Bank",
-                    account_name="Foreign Account",
-                    account_number="3333333333",
-                ),
-            )
+    async with authenticated_client() as (client_a, _), authenticated_client() as (client_b, _):
+        foreign_profile = await create_profile(
+            client_b,
+            bank_profile(
+                bank_name="Foreign Bank",
+                account_name="Foreign Account",
+                account_number="3333333333",
+            ),
+        )
 
-            # A profile belonging to workspace B cannot be selected by A.
-            create_response = await client_a.post(
-                "/clients",
-                json={
-                    "name": "Workspace A Client",
-                    "email": f"a-{uuid.uuid4().hex[:8]}@example.com",
-                    "preferred_currency": "NGN",
+        # A profile belonging to workspace B cannot be selected by A.
+        create_response = await client_a.post(
+            "/clients",
+            json={
+                "name": "Workspace A Client",
+                "email": f"a-{uuid.uuid4().hex[:8]}@example.com",
+                "preferred_currency": "NGN",
+            },
+        )
+        assert create_response.status_code == 201
+
+        invoice_payload = {
+            "client_id": create_response.json()["id"],
+            "currency": "NGN",
+            "payment_profile_id": foreign_profile["id"],
+            "items": [
+                {
+                    "description": "Services",
+                    "quantity": 1,
+                    "unit_price_minor": 1000000,
                 },
-            )
-            assert create_response.status_code == 201
+            ],
+            "discount_minor": 0,
+            "tax_rate_percent": 0,
+        }
 
-            invoice_payload = {
-                "client_id": create_response.json()["id"],
-                "currency": "NGN",
+        response = await client_a.post(
+            "/invoices",
+            json=invoice_payload,
+        )
+        assert response.status_code == 404, response.text
+
+        # The same ownership rule applies when updating a draft.
+        invoice = await create_invoice(client_a)
+
+        response = await client_a.patch(
+            f"/invoices/{invoice['id']}",
+            json={
                 "payment_profile_id": foreign_profile["id"],
-                "items": [
-                    {
-                        "description": "Services",
-                        "quantity": 1,
-                        "unit_price_minor": 1000000,
-                    },
-                ],
-                "discount_minor": 0,
-                "tax_rate_percent": 0,
-            }
+            },
+        )
 
-            response = await client_a.post(
-                "/invoices",
-                json=invoice_payload,
-            )
-            assert response.status_code == 404, response.text
-
-            # The same ownership rule applies when updating a draft.
-            invoice = await create_invoice(client_a)
-
-            response = await client_a.patch(
-                f"/invoices/{invoice['id']}",
-                json={
-                    "payment_profile_id": foreign_profile["id"],
-                },
-            )
-
-            assert response.status_code == 404, response.text
+        assert response.status_code == 404, response.text
 
 
 @pytest.mark.asyncio
@@ -383,6 +385,11 @@ async def test_issued_invoice_keeps_snapshot_after_profile_edit_delete_and_reiss
 
         # Edit the live profile after issuance.
         async with AsyncSessionLocal() as db:
+            owner_id = (
+                await db.execute(
+                    select(Workspace.owner_id).where(Workspace.id == workspace_id)
+                )
+            ).scalar_one()
             await payment_service.update_payment_profile(
                 db,
                 workspace_id,
@@ -393,6 +400,7 @@ async def test_issued_invoice_keeps_snapshot_after_profile_edit_delete_and_reiss
                     "account_number": "9999999999",
                     "instructions": "These are the new instructions.",
                 },
+                actor_user_id=owner_id,
             )
 
         response = await public_invoice(client, original_token)
@@ -405,10 +413,16 @@ async def test_issued_invoice_keeps_snapshot_after_profile_edit_delete_and_reiss
 
         # Deleting the live profile must not delete the invoice snapshot.
         async with AsyncSessionLocal() as db:
+            owner_id = (
+                await db.execute(
+                    select(Workspace.owner_id).where(Workspace.id == workspace_id)
+                )
+            ).scalar_one()
             await payment_service.delete_payment_profile(
                 db,
                 workspace_id,
                 profile["id"],
+                actor_user_id=owner_id,
             )
 
         response = await public_invoice(client, original_token)
@@ -441,7 +455,7 @@ async def test_issued_invoice_keeps_snapshot_after_profile_edit_delete_and_reiss
 
 @pytest.mark.asyncio
 async def test_legacy_invoice_without_snapshot_uses_current_usable_default():
-    async with authenticated_client() as (client, workspace_id):
+    async with authenticated_client() as (client, _workspace_id):
         await create_profile(
             client,
             bank_profile(
@@ -552,6 +566,12 @@ async def run_finalisation_against_profile_mutation(
             timeout=5,
         )
 
+        owner_id = (
+            await blocker.execute(
+                select(Workspace.owner_id).where(Workspace.id == workspace_id)
+            )
+        ).scalar_one()
+
         if mutation == "update":
             await payment_service.update_payment_profile(
                 blocker,
@@ -560,12 +580,14 @@ async def run_finalisation_against_profile_mutation(
                 {
                     "instructions": "Updated while finalisation was waiting.",
                 },
+                actor_user_id=owner_id,
             )
         elif mutation == "delete":
             await payment_service.delete_payment_profile(
                 blocker,
                 workspace_id,
                 profile_id,
+                actor_user_id=owner_id,
             )
         else:
             raise AssertionError(f"Unknown mutation: {mutation}")
@@ -622,11 +644,12 @@ async def test_finalisation_serializes_with_profile_deletion(monkeypatch):
             payment_profile_id=profile["id"],
         )
 
-        with pytest.raises(BadRequestException):
-            await run_finalisation_against_profile_mutation(
-                workspace_id=workspace_id,
-                invoice_id=invoice["id"],
-                profile_id=profile["id"],
-                mutation="delete",
-                monkeypatch=monkeypatch,
-            )
+        finalized, _ = await run_finalisation_against_profile_mutation(
+            workspace_id=workspace_id,
+            invoice_id=invoice["id"],
+            profile_id=profile["id"],
+            mutation="delete",
+            monkeypatch=monkeypatch,
+        )
+        assert finalized.payment_profile_id is None
+        assert finalized.payment_profile_snapshot is None

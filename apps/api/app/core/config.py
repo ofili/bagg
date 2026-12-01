@@ -3,7 +3,6 @@ import binascii
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from typing import Optional
 
 DEFAULT_SECRET_KEY = "change-this-in-production-super-secret-key-at-least-32-chars"
 DEFAULT_S3_SECRET_ACCESS_KEY = "minioadminpassword"
@@ -47,21 +46,21 @@ class Settings(BaseSettings):
     SCHEDULER_HEARTBEAT_SECONDS: int = 15
 
     # Email
-    SENDLY_API_KEY: Optional[str] = None
-    SENDLY_FROM_EMAIL: Optional[str] = None
-    SENDLY_FROM_NAME: Optional[str] = None
+    SENDLY_API_KEY: str | None = None
+    SENDLY_FROM_EMAIL: str | None = None
+    SENDLY_FROM_NAME: str | None = None
 
     # SMTP fallback (Mailpit locally)
     SMTP_HOST: str = "localhost"
     SMTP_PORT: int = 1025
-    SMTP_USER: Optional[str] = None
-    SMTP_PASSWORD: Optional[str] = None
+    SMTP_USER: str | None = None
+    SMTP_PASSWORD: str | None = None
     DEFAULT_FROM_EMAIL: str = "invoices@bagg.app"
 
     # Dedicated secret for keyed OTP hashing.
     # Must be supplied through deployment secrets in production.
     # Development falls back to SECRET_KEY in hash_code().
-    OTP_HASH_SECRET: Optional[str] = None
+    OTP_HASH_SECRET: str | None = None
 
     # Storage
     S3_ENDPOINT_URL: str = "http://localhost:9000"
@@ -71,15 +70,15 @@ class Settings(BaseSettings):
     S3_REGION: str = "us-east-1"
 
     # Payment Processors
-    PAYSTACK_SECRET_KEY: Optional[str] = None
-    PAYSTACK_PUBLIC_KEY: Optional[str] = None
-    PAYSTACK_INVOICE_WEBHOOK_SECRET: Optional[str] = None
+    PAYSTACK_SECRET_KEY: str | None = None
+    PAYSTACK_PUBLIC_KEY: str | None = None
+    PAYSTACK_INVOICE_WEBHOOK_SECRET: str | None = None
 
     # Paystack recurring subscription plan codes
-    PAYSTACK_PLAN_CREATOR_PRO_MONTHLY: Optional[str] = None
-    PAYSTACK_PLAN_CREATOR_PRO_ANNUAL: Optional[str] = None
-    PAYSTACK_PLAN_PROFESSIONAL_MONTHLY: Optional[str] = None
-    PAYSTACK_PLAN_PROFESSIONAL_ANNUAL: Optional[str] = None
+    PAYSTACK_PLAN_CREATOR_PRO_MONTHLY: str | None = None
+    PAYSTACK_PLAN_CREATOR_PRO_ANNUAL: str | None = None
+    PAYSTACK_PLAN_PROFESSIONAL_MONTHLY: str | None = None
+    PAYSTACK_PLAN_PROFESSIONAL_ANNUAL: str | None = None
 
     # Explicit trusted reverse-proxy addresses or CIDR ranges.
     # Examples:

@@ -1,15 +1,17 @@
 import uuid
+
 from sqlalchemy import (
     Column,
-    String,
-    Text,
-    Integer,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
+    String,
+    Text,
     UniqueConstraint,
     func,
 )
+
 from app.core.database import Base
 
 

@@ -1,7 +1,8 @@
-from datetime import datetime
-from sqlalchemy import Column, String, Text, DateTime, Boolean, ForeignKey
-from sqlalchemy.sql import func
 import uuid
+
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String, Text
+from sqlalchemy.sql import func
+
 from app.core.database import Base
 
 

@@ -8,14 +8,15 @@ Tests:
 """
 
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta
+from typing import ClassVar
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.domains.audit.models import AuditEvent
 from app.jobs.document_worker import claim_batch, process_job
 from app.main import app
-from app.domains.audit.models import AuditEvent
 from tests.helpers import authenticate_test_user, create_sent_invoice
 
 
@@ -215,7 +216,7 @@ async def test_receipts_full_lifecycle(monkeypatch):
         # endpoint are still exercised.
         # ---------------------------------------------------------
         class InMemoryDocumentStorage:
-            _objects: dict[str, bytes] = {}
+            _objects: ClassVar[dict[str, bytes]] = {}
 
             def put_if_absent(
                 self,
@@ -249,13 +250,13 @@ async def test_receipts_full_lifecycle(monkeypatch):
             InMemoryDocumentStorage,
         )
 
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from sqlalchemy import select
 
+        from app.core.config import settings
         from app.core.database import AsyncSessionLocal
         from app.domains.documents.models import DocumentGenerationJob
-        from app.core.config import settings
 
         async with AsyncSessionLocal() as db:
             result = await db.execute(
@@ -266,7 +267,7 @@ async def test_receipts_full_lifecycle(monkeypatch):
             )
             target = result.scalar_one()
 
-            print("WORKER NOW:", datetime.now(timezone.utc))
+            print("WORKER NOW:", datetime.now(UTC))
             print("BATCH SIZE:", settings.DOCUMENT_WORKER_BATCH_SIZE)
             print(
                 "TARGET JOB:",
@@ -286,7 +287,7 @@ async def test_receipts_full_lifecycle(monkeypatch):
                 select(DocumentGenerationJob)
                 .where(
                     DocumentGenerationJob.status == "pending",
-                    DocumentGenerationJob.available_at <= datetime.now(timezone.utc),
+                    DocumentGenerationJob.available_at <= datetime.now(UTC),
                 )
                 .order_by(
                     DocumentGenerationJob.available_at.asc(),

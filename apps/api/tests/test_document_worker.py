@@ -1,27 +1,23 @@
 import asyncio
-
 import uuid
-
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.domains.documents.artifacts.identity import ArtifactIdentity
 from app.domains.documents.models import DocumentGenerationJob
+from app.domains.documents.schemas import InvoiceDocument
+from app.domains.documents.snapshots import serialize_document_snapshot
 from app.jobs.document_worker import (
     ClaimedDocumentJob,
     claim_batch,
+    parse_document_snapshot,
     record_failure,
     record_success,
     run_worker,
     utcnow,
-)
-from app.domains.documents.artifacts.identity import ArtifactIdentity
-from app.domains.documents.schemas import InvoiceDocument
-from app.domains.documents.snapshots import serialize_document_snapshot
-from app.jobs.document_worker import (
-    parse_document_snapshot,
     validate_snapshot_job_identity,
 )
 
@@ -55,7 +51,7 @@ def sample_invoice_document() -> InvoiceDocument:
 def sample_snapshot() -> dict:
     return serialize_document_snapshot(
         sample_invoice_document(),
-        captured_at=datetime(2026, 11, 16, tzinfo=timezone.utc),
+        captured_at=datetime(2026, 11, 16, tzinfo=UTC),
     )
 
 

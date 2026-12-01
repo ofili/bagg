@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -39,7 +39,7 @@ def test_snapshot_contains_typed_document_payload():
 
     snapshot = serialize_document_snapshot(
         document,
-        captured_at=datetime(2026, 11, 16, tzinfo=timezone.utc),
+        captured_at=datetime(2026, 11, 16, tzinfo=UTC),
     )
 
     assert snapshot["snapshot_schema_version"] == 1
@@ -113,7 +113,7 @@ async def test_enqueue_is_idempotent(db_session):
         issuance_generation=1,
     )
 
-    from sqlalchemy import select, func
+    from sqlalchemy import func, select
 
     count = await db_session.scalar(
         select(func.count())
@@ -145,7 +145,7 @@ async def test_reissue_uses_a_new_generation(db_session):
         issuance_generation=2,
     )
 
-    from sqlalchemy import select, func
+    from sqlalchemy import func, select
 
     count = await db_session.scalar(
         select(func.count())

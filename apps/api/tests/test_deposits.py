@@ -1,11 +1,12 @@
-import pytest
-
 from types import SimpleNamespace
+
+import pytest
 
 from app.core.deposits import resolve_deposit_configuration
 from app.domains.expenses.service import (
     apply_pass_through_expenses_to_invoice,
 )
+
 
 def test_new_record_without_deposit_defaults_to_none():
     result = resolve_deposit_configuration(

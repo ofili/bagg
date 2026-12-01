@@ -1,16 +1,16 @@
-from datetime import datetime, timedelta, timezone
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from app.domains.audit.repository import AuditRepository
+from app.domains.auth.models import User
 from app.domains.entitlements.models import EntitlementOverride
 from app.domains.entitlements.service import (
     get_workspace_entitlements,
     grant_entitlement_override,
     revoke_entitlement_override,
 )
-from app.domains.auth.models import User
 from app.domains.workspaces.models import Workspace
 
 
@@ -38,7 +38,7 @@ async def test_entitlement_override_grant_and_revoke_are_persisted_and_audited(
 ):
     workspace = await create_test_workspace(db_session)
     admin_id = "usr_control_plane_test"
-    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    expires_at = datetime.now(UTC) + timedelta(days=7)
 
     override = await grant_entitlement_override(
         db_session,
@@ -132,7 +132,7 @@ async def test_entitlement_overrides_are_workspace_scoped_and_expiry_is_enforced
     workspace_a = await create_test_workspace(db_session)
     workspace_b = await create_test_workspace(db_session)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Workspace A receives a currently effective override.
     await grant_entitlement_override(

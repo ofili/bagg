@@ -103,6 +103,17 @@ function getIdempotencyKey(
   }
 }
 
+function clearIdempotencyKey(
+  plan: PaidPlan,
+  interval: BillingInterval,
+): void {
+  try {
+    window.localStorage.removeItem(getStorageKey(plan, interval));
+  } catch {
+    // Ignore storage access errors.
+  }
+}
+
 function isPaystackAuthorizationUrl(value: string): boolean {
   try {
     const url = new URL(value);
@@ -357,6 +368,11 @@ function CheckoutPageContent() {
 
         router.replace(`/login?${params.toString()}`);
         return;
+      }
+
+      if (response.status === 409 || response.status === 502) {
+        clearIdempotencyKey(planCode, interval);
+        idempotencyKeyRef.current = null;
       }
 
       const result = await readJson<CheckoutResponse>(response);

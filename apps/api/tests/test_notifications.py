@@ -1,8 +1,8 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 import pytest
-from app.domains.notifications.models import Notification
+
 from app.domains.notifications.schemas import NotificationResponse, UnreadCountResponse
-from app.domains.notifications.service import NotificationService
 from app.main import app
 
 
@@ -15,7 +15,7 @@ def test_notification_routes_registered():
 
 
 def test_notification_response_schema():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     data = {
         "id": "ntf_test123",
         "workspace_id": "ws_123",
@@ -59,7 +59,7 @@ def test_invoice_and_quote_comment_routes_registered():
     ("invoice_viewed", "invoice", "Invoice INV-001 was viewed"),
 ])
 def test_state_change_notifications_schema(event_type, doc_type, title):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     data = {
         "id": f"ntf_{event_type}",
         "workspace_id": "ws_123",

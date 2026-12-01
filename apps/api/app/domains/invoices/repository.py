@@ -8,24 +8,22 @@ own those responsibilities.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import Date, and_, asc, case, cast, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.security import hash_token
 from app.domains.clients.models import Client
-from app.domains.invoices.recall_models import InvoiceDocumentVersion
-from app.domains.payments.models import InvoicePaymentAttempt
-from app.domains.receipts.models import Receipt
 from app.domains.invoices.models import (
     Invoice,
     InvoiceLineItem,
     InvoiceRevision,
 )
-from app.domains.payments.models import PaymentClaim, PaymentProfile
+from app.domains.invoices.recall_models import InvoiceDocumentVersion
+from app.domains.payments.models import InvoicePaymentAttempt, PaymentClaim, PaymentProfile
 from app.domains.quotes.models import Quote
+from app.domains.receipts.models import Receipt
 from app.domains.sharing.models import InvoiceComment
 from app.domains.workspaces.models import Workspace
 
@@ -33,7 +31,7 @@ from app.domains.workspaces.models import Workspace
 class InvoiceRepository:
     """Workspace-scoped persistence operations for invoices."""
 
-    SORT_COLUMNS = {
+    SORT_COLUMNS: ClassVar[dict[str, Any]] = {
         "sequence_number": Invoice.sequence_number,
         "issue_date": Invoice.issue_date,
         "due_date": Invoice.due_date,

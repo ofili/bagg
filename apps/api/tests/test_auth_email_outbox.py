@@ -1,10 +1,9 @@
 import pytest
-
 from sqlalchemy import select
 
 from app.domains.auth.models import MagicLoginCode
-from app.integrations.email_models import EmailOutbox
 from app.domains.auth.service import AuthService
+from app.integrations.email_models import EmailOutbox
 
 
 @pytest.mark.asyncio

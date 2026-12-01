@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TypeAlias
-
-from pydantic import BaseModel
 
 from app.domains.documents.schemas import (
     InvoiceDocument,
@@ -32,14 +30,14 @@ def serialize_document_snapshot(
     ):
         raise TypeError(f"Unsupported document snapshot: {type(document).__name__}")
 
-    timestamp = captured_at or datetime.now(timezone.utc)
+    timestamp = captured_at or datetime.now(UTC)
 
     if timestamp.tzinfo is None:
         raise ValueError("captured_at must be timezone-aware")
 
     return {
         "snapshot_schema_version": SNAPSHOT_SCHEMA_VERSION,
-        "captured_at": timestamp.astimezone(timezone.utc).isoformat(),
+        "captured_at": timestamp.astimezone(UTC).isoformat(),
         "document_type": document.document_type,
         "source_id": document.source_id,
         "workspace_id": document.workspace_id,

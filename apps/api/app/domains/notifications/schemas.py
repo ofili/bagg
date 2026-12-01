@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+
 from pydantic import BaseModel, ConfigDict
 
 
@@ -15,9 +15,9 @@ class NotificationResponse(BaseModel):
     document_type: str
     document_id: str
     document_number: str
-    comment_id: Optional[str] = None
+    comment_id: str | None = None
     link_url: str
-    read_at: Optional[datetime] = None
+    read_at: datetime | None = None
     created_at: datetime
 
 

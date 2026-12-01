@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import and_, desc, select
+from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import BadRequestException, NotFoundException
 from app.core.dates import business_today
+from app.core.errors import BadRequestException, NotFoundException
 from app.core.money import calculate_invoice_totals
 from app.domains.clients.models import Client
 from app.domains.entitlements.service import get_workspace_entitlements
@@ -18,8 +18,6 @@ from app.domains.invoices.models import Invoice, InvoiceLineItem
 from app.domains.invoices.service import finalize_invoice
 from app.domains.recurring_invoices.calendar import (
     is_schedule_ended,
-)
-from app.domains.recurring_invoices.calendar import (
     next_occurrence,
     period_end,
     period_key,
@@ -419,7 +417,7 @@ async def pause_schedule(
         raise BadRequestException("Only active schedules can be paused.")
 
     schedule.status = "paused"
-    schedule.paused_at = datetime.now(timezone.utc)
+    schedule.paused_at = datetime.now(UTC)
     schedule.pause_started_on = business_today(workspace.timezone)
 
     await db.commit()
@@ -466,7 +464,7 @@ async def resume_schedule(
         next_run_date=schedule.next_run_date,
     ):
         schedule.status = "completed"
-        schedule.completed_at = datetime.now(timezone.utc)
+        schedule.completed_at = datetime.now(UTC)
     else:
         schedule.status = "active"
 
@@ -488,7 +486,7 @@ async def cancel_schedule(
         raise BadRequestException("A completed schedule cannot be cancelled.")
 
     schedule.status = "cancelled"
-    schedule.cancelled_at = datetime.now(timezone.utc)
+    schedule.cancelled_at = datetime.now(UTC)
 
     # Generated invoices are independent financial records and are retained.
     await db.commit()
@@ -803,7 +801,7 @@ async def generate_one_due_schedule(
     workspace = await _get_workspace(db, schedule.workspace_id)
     if workspace is None:
         schedule.status = "cancelled"
-        schedule.cancelled_at = datetime.now(timezone.utc)
+        schedule.cancelled_at = datetime.now(UTC)
         await db.commit()
         return None
 
@@ -822,13 +820,13 @@ async def generate_one_due_schedule(
         next_run_date=schedule.next_run_date,
     ):
         schedule.status = "completed"
-        schedule.completed_at = datetime.now(timezone.utc)
+        schedule.completed_at = datetime.now(UTC)
         await db.commit()
         return None
 
     if await _should_pause_for_overdue(db, schedule, today):
         schedule.status = "paused"
-        schedule.paused_at = datetime.now(timezone.utc)
+        schedule.paused_at = datetime.now(UTC)
         await db.commit()
         return None
 
@@ -871,7 +869,7 @@ async def generate_one_due_schedule(
 
     if client is None:
         schedule.status = "paused"
-        schedule.paused_at = datetime.now(timezone.utc)
+        schedule.paused_at = datetime.now(UTC)
         await db.commit()
         logger.error(
             "Recurring schedule %s paused: client no longer exists.",
@@ -901,7 +899,7 @@ async def generate_one_due_schedule(
             next_run_date=schedule.next_run_date,
         ):
             schedule.status = "completed"
-            schedule.completed_at = datetime.now(timezone.utc)
+            schedule.completed_at = datetime.now(UTC)
 
         await db.commit()
         await db.refresh(invoice)

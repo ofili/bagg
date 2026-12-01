@@ -1,12 +1,10 @@
 import base64
 import json
 import secrets
-
 from html.parser import HTMLParser
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
 from sqlalchemy import select
 
 from app.core.config import settings
@@ -37,7 +35,7 @@ def encrypt_email_payload(
 ) -> str:
     nonce = secrets.token_bytes(12)
 
-    aad = f"{message_id}:{message_type}".encode("utf-8")
+    aad = f"{message_id}:{message_type}".encode()
 
     plaintext = json.dumps(
         payload,
@@ -68,7 +66,7 @@ def decrypt_email_payload(
     nonce = envelope[1:13]
     ciphertext = envelope[13:]
 
-    aad = f"{message_id}:{message_type}".encode("utf-8")
+    aad = f"{message_id}:{message_type}".encode()
 
     try:
         plaintext = AESGCM(_encryption_key()).decrypt(
@@ -82,14 +80,13 @@ def decrypt_email_payload(
     payload = json.loads(plaintext.decode("utf-8"))
 
     if not isinstance(payload, dict):
-        raise ValueError("Invalid email payload")
+        raise ValueError("Invalid email payload")  # noqa: TRY004
 
     return payload
 
 
 import uuid
-
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -120,7 +117,7 @@ def enqueue_email(
         ),
         status="pending",
         attempts=0,
-        available_at=datetime.now(timezone.utc),
+        available_at=datetime.now(UTC),
     )
 
     db.add(message)
@@ -182,7 +179,7 @@ def get_active_document_share_url(message: EmailOutbox) -> str | None:
             message.message_type,
             message.encrypted_payload,
         )
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
     share_url = payload.get("share_url")
@@ -287,7 +284,7 @@ async def supersede_active_document_emails(
             encrypted_payload=None,
             locked_at=None,
             locked_by=None,
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(UTC),
         )
     )
     return update_result.rowcount or 0
@@ -333,6 +330,6 @@ async def invalidate_previous_otp_messages(
             encrypted_payload=None,
             locked_at=None,
             locked_by=None,
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(UTC),
         )
     )

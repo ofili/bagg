@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -50,7 +50,7 @@ def make_job(
     status="pending",
     artifact_id=None,
 ):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     return SimpleNamespace(
         id=JOB_ID,

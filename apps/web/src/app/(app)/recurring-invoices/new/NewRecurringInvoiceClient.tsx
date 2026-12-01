@@ -386,7 +386,7 @@ export default function NewRecurringInvoiceClient() {
                       value: 'auto_issue',
                       label: 'Automatic issuance',
                       description:
-                        'Issue and email invoices automatically without waiting for approval.',
+                      'Automatically issues invoices on the scheduled date. You can review and send each invoice separately.',
                     },
                   ]}
                 />

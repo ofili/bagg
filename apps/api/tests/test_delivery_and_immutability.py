@@ -1,6 +1,8 @@
 import uuid
+
 import pytest
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
+
 from app.main import app
 from tests.helpers import login_code_for
 
@@ -11,9 +13,17 @@ async def test_delivery_and_immutability_lifecycle(monkeypatch):
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Step 0: Auth
         test_email = f"creator-{uuid.uuid4().hex[:6]}@lagos.media"
-        req_res = await client.post("/auth/magic-link", json={"email": test_email})
+        await client.post("/auth/magic-link", json={"email": test_email})
         code = login_code_for(test_email)
-        verify_res = await client.post("/auth/verify", json={"email": test_email, "code": code})
+        verify_res = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code,
+                "intent": "signup",
+                "full_name": "Delivery Test",
+            },
+        )
         client.cookies.set("bagg_session", verify_res.cookies["bagg_session"])
 
         # Create Client with phone (US-DEL-02)
@@ -128,8 +138,65 @@ async def test_delivery_and_immutability_lifecycle(monkeypatch):
         new_view = await client.get(f"/share/{new_token}")
         assert new_view.status_code == 200
 
-        # 7. Deterministic PDF / HTML View (US-DEL-04)
+        # 7. Deterministic PDF Delivery (US-DEL-04)
+        from typing import ClassVar
+
+        from sqlalchemy import desc, select
+
+        from app.core.database import AsyncSessionLocal
+        from app.domains.documents.models import DocumentGenerationJob
+        from app.jobs.document_worker import ClaimedDocumentJob, process_job
+
+        class InMemoryDocumentStorage:
+            _objects: ClassVar[dict[str, bytes]] = {}
+
+            def put_if_absent(
+                self,
+                *,
+                key: str,
+                content: bytes,
+                content_type: str = "application/pdf",
+            ):
+                if key not in self._objects:
+                    self._objects[key] = content
+
+            def get(self, key: str) -> bytes:
+                if key not in self._objects:
+                    raise FileNotFoundError(key)
+                return self._objects[key]
+
+        monkeypatch.setattr(
+            "app.domains.documents.artifacts.service.S3DocumentStorage",
+            InMemoryDocumentStorage,
+        )
+
+        async with AsyncSessionLocal() as db:
+            job = (
+                await db.execute(
+                    select(DocumentGenerationJob)
+                    .where(
+                        DocumentGenerationJob.document_type == "invoice",
+                        DocumentGenerationJob.source_id == inv_id,
+                    )
+                    .order_by(
+                        desc(DocumentGenerationJob.source_version),
+                        desc(DocumentGenerationJob.issuance_generation),
+                        desc(DocumentGenerationJob.created_at),
+                    )
+                    .limit(1)
+                )
+            ).scalar_one()
+            claim = ClaimedDocumentJob(
+                job_id=job.id,
+                claim_token="test-claim-token",
+            )
+            job.status = "processing"
+            job.claim_token = "test-claim-token"
+            await db.commit()
+
+        await process_job(claim)
+
         pdf_res = await client.get(f"/invoices/{inv_id}/pdf")
         assert pdf_res.status_code == 200
-        assert "INVOICE" in pdf_res.text
-        assert "Content Production (Extended Cut)" in pdf_res.text
+        assert pdf_res.headers["content-type"].startswith("application/pdf")
+        assert pdf_res.content.startswith(b"%PDF")

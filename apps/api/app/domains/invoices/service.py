@@ -1,6 +1,5 @@
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,13 +9,9 @@ from app.core.deposits import resolve_deposit_configuration
 from app.core.errors import BadRequestException, NotFoundException
 from app.core.money import calculate_invoice_totals
 from app.core.security import generate_share_token, hash_token
-from app.domains.sharing.secrets import (
-    resolve_share_token,
-    store_share_token,
-)
 from app.domains.activation.service import (
-    record_invoice_created,
     record_document_dispatched,
+    record_invoice_created,
 )
 from app.domains.audit.service import record_audit_event
 from app.domains.billing.service import (
@@ -24,12 +19,12 @@ from app.domains.billing.service import (
     consume_delivery_send,
 )
 from app.domains.clients.models import Client
-from app.domains.documents.delivery import DocumentDeliveryStatus
 from app.domains.documents.builders.invoices import build_invoice_document
+from app.domains.documents.delivery import DocumentDeliveryStatus
 from app.domains.documents.generation import enqueue_document_generation
 from app.domains.invoices.models import Invoice, InvoiceLineItem, InvoiceRevision
-from app.domains.invoices.repository import InvoiceRepository
 from app.domains.invoices.recall_service import InvoiceRecallService
+from app.domains.invoices.repository import InvoiceRepository
 from app.domains.invoices.schemas import (
     InvoiceCreate,
     InvoiceReviseRequest,
@@ -48,6 +43,10 @@ from app.domains.reminders.service import (
     resume_invoice_reminders,
     schedule_invoice_reminders,
 )
+from app.domains.sharing.secrets import (
+    resolve_share_token,
+    store_share_token,
+)
 from app.domains.workspaces.models import Workspace
 from app.integrations.email import build_invoice_email_payload
 from app.integrations.email_outbox import (
@@ -57,6 +56,7 @@ from app.integrations.email_outbox import (
     should_meter_document_send,
     supersede_active_document_emails,
 )
+
 
 def _invoice_audit_snapshot(invoice: Invoice) -> dict:
     """Return an allowlisted snapshot of invoice commercial state."""
@@ -84,7 +84,7 @@ class SendInvoiceOutcome:
     client: Client
     email_sent: bool
     email_queued: bool
-    recipient_email: Optional[str]
+    recipient_email: str | None
     share_url: str
 
 
@@ -208,10 +208,10 @@ async def list_invoices(
     db: AsyncSession,
     workspace: Workspace,
     *,
-    client_id: Optional[str] = None,
-    status_filter: Optional[str] = None,
-    currency: Optional[str] = None,
-    search: Optional[str] = None,
+    client_id: str | None = None,
+    status_filter: str | None = None,
+    currency: str | None = None,
+    search: str | None = None,
     sort_by: str = "sequence_number",
     sort_order: str = "desc",
     page: int = 1,
@@ -482,9 +482,12 @@ async def create_invoice(
         deposit_percentage=deposit_config["deposit_percentage"],
         deposit_amount_minor=deposit_config["deposit_amount_minor"],
         deposit_due_date=payload.deposit_due_date,
-        # Direct invoice checkout remains disabled until freelancer settlement
-        # is implemented and independently verified.
-        direct_checkout_enabled=False,
+        # Direct invoice checkout remains disabled unless explicitly enabled.
+        direct_checkout_enabled=(
+            bool(payload.direct_checkout_enabled)
+            if settings.DIRECT_INVOICE_CHECKOUT_ENABLED
+            else False
+        ),
         amount_paid_minor=0,
         payment_profile_id=payload.payment_profile_id,
         notes=payload.notes,
@@ -696,7 +699,16 @@ async def finalize_invoice(
     workspace: Workspace,
     invoice_id: str,
 ) -> tuple[Invoice, Client]:
-    invoice = await InvoiceRepository(db).get_for_update(workspace.id, invoice_id)
+    repository = InvoiceRepository(db)
+
+    # Serialize invoice-number allocation and payment-profile mutations
+    # within this workspace before locking the invoice row.
+    locked_workspace = await repository.get_workspace_for_update(workspace.id)
+
+    if not locked_workspace:
+        raise NotFoundException("Workspace not found")
+
+    invoice = await repository.get_for_update(workspace.id, invoice_id)
     if invoice is None:
         raise NotFoundException(f"Invoice '{invoice_id}' not found")
 
@@ -708,7 +720,6 @@ async def finalize_invoice(
 
     audit_before = _invoice_audit_snapshot(invoice)
 
-    repository = InvoiceRepository(db)
     client = await repository.get_client(workspace.id, invoice.client_id)
 
     if not client:
@@ -729,13 +740,6 @@ async def finalize_invoice(
             f"Invoice '{invoice.invoice_number or invoice_id}' "
             "total must be greater than zero."
         )
-
-    # Serialize invoice-number allocation across all issue operations
-    # within this workspace.
-    locked_workspace = await repository.get_workspace_for_update(workspace.id)
-
-    if not locked_workspace:
-        raise NotFoundException("Workspace not found")
 
     # Capture payment instructions only once.
     # Reissue must not replace the original instructions.
@@ -764,16 +768,6 @@ async def finalize_invoice(
                 )
 
             invoice.payment_profile_snapshot = _build_payment_profile_snapshot(profile)
-
-    # Recheck after acquiring the workspace lock. This protects against
-    # duplicate finalization attempts and stale invoice state.
-    await InvoiceRepository(db).refresh(invoice)
-
-    if invoice.status != "draft":
-        raise BadRequestException(
-            f"Invoice '{invoice.invoice_number or invoice_id}' "
-            f"is '{invoice.status}' and cannot be finalized."
-        )
 
     issue_date = invoice.issue_date or business_today(workspace.timezone)
 
@@ -878,7 +872,7 @@ async def finalize_invoice(
 
     await ExpenseRepository(db).mark_invoiced_by_invoice_id(
         invoice.id,
-        datetime.now(timezone.utc),
+        datetime.now(UTC),
     )
 
     await record_audit_event(
@@ -1059,7 +1053,7 @@ async def send_invoice(
             )
 
         if invoice.sent_at is None:
-            invoice.sent_at = datetime.now(timezone.utc)
+            invoice.sent_at = datetime.now(UTC)
 
         await schedule_invoice_reminders(
             invoice,
@@ -1210,7 +1204,7 @@ async def revise_invoice(
     InvoiceRepository(db).add(revision)
 
     invoice.version += 1
-    invoice.last_revised_at = datetime.now(timezone.utc)
+    invoice.last_revised_at = datetime.now(UTC)
 
     await _replace_items(db, invoice, payload.items)
 
@@ -1440,13 +1434,13 @@ async def confirm_payment_claim(
         },
     )
 
-    claim.confirmed_at = datetime.now(timezone.utc)
+    claim.confirmed_at = datetime.now(UTC)
     claim.confirmed_amount_minor = confirmed_amount
     claim.confirmed_by_user_id = confirmed_by_user_id
 
     # The claim is no longer pending. A partial payment resumes reminders
     # in a new cycle; a fully paid invoice remains ineligible.
-    await db.flush()
+    await InvoiceRepository(db).flush()
 
     if invoice.status == "partially_paid":
         await resume_invoice_reminders(
@@ -1550,7 +1544,7 @@ async def reject_payment_claim(
     )
 
     claim.rejection_reason = rejection_reason
-    claim.rejected_at = datetime.now(timezone.utc)
+    claim.rejected_at = datetime.now(UTC)
     claim.rejected_by_user_id = rejected_by_user_id
 
     # Restore the exact status captured when the claim was submitted.
@@ -1585,7 +1579,7 @@ async def reject_payment_claim(
 
     # Make the claim transition visible to the pending-claim guard before
     # attempting to create the next reminder cycle.
-    await db.flush()
+    await InvoiceRepository(db).flush()
 
     await resume_invoice_reminders(
         invoice,
@@ -1656,7 +1650,7 @@ async def update_wht_credit_note(
 
 async def get_invoice_by_quote_id(
     db: AsyncSession, workspace: Workspace, quote_id: str
-) -> Optional[Invoice]:
+) -> Invoice | None:
     return await InvoiceRepository(db).get_by_quote(workspace.id, quote_id)
 
 
@@ -1780,7 +1774,7 @@ async def recall_invoice(
     invoice_id: str,
     *,
     actor_user_id: str,
-    reason: Optional[str] = None,
+    reason: str | None = None,
 ) -> Invoice:
     return await InvoiceRecallService.recall(
         db,

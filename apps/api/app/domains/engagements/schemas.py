@@ -1,6 +1,7 @@
-from typing import Optional, List, Any
+from datetime import date, datetime
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
-from datetime import datetime, date
 
 
 class EngagementCreate(BaseModel):
@@ -8,14 +9,13 @@ class EngagementCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     engagement_type: str = Field(default="one_off")
     currency: str = "NGN"
-    quote_id: Optional[str] = None
-    start_date: Optional[date] = None
-    target_completion_date: Optional[date] = None
-    baseline_expense_cap_minor: Optional[int] = Field(default=None, ge=0)
-    per_expense_threshold_minor: Optional[int] = Field(default=None, ge=0)
-    expense_policy: Optional[dict[str, Any]] = None
-    notes: Optional[str] = None
-    notes: Optional[str] = None
+    quote_id: str | None = None
+    start_date: date | None = None
+    target_completion_date: date | None = None
+    baseline_expense_cap_minor: int | None = Field(default=None, ge=0)
+    per_expense_threshold_minor: int | None = Field(default=None, ge=0)
+    expense_policy: dict[str, Any] | None = None
+    notes: str | None = None
 
 
 class EngagementResponse(BaseModel):
@@ -25,29 +25,29 @@ class EngagementResponse(BaseModel):
     bagg_reference: str
     workspace_id: str
     client_id: str
-    quote_id: Optional[str] = None
+    quote_id: str | None = None
     title: str
     engagement_type: str
     status: str
     currency: str
-    start_date: Optional[date] = None
-    target_completion_date: Optional[date] = None
-    completed_at: Optional[datetime] = None
-    commercial_baseline: Optional[dict[str, Any]] = None
-    baseline_expense_cap_minor: Optional[int] = None
-    effective_expense_cap_minor: Optional[int] = None
-    per_expense_threshold_minor: Optional[int] = None
-    expense_policy_snapshot: Optional[dict[str, Any]] = None
-    notes: Optional[str] = None
+    start_date: date | None = None
+    target_completion_date: date | None = None
+    completed_at: datetime | None = None
+    commercial_baseline: dict[str, Any] | None = None
+    baseline_expense_cap_minor: int | None = None
+    effective_expense_cap_minor: int | None = None
+    per_expense_threshold_minor: int | None = None
+    expense_policy_snapshot: dict[str, Any] | None = None
+    notes: str | None = None
     created_at: datetime
     updated_at: datetime
 
 
 class ScopeChangeCreateRequest(BaseModel):
-    expense_id: Optional[str] = None
-    title: Optional[str] = Field(default=None, max_length=255)
-    description: Optional[str] = None
-    delta_amount_minor: Optional[int] = Field(default=None, gt=0)
+    expense_id: str | None = None
+    title: str | None = Field(default=None, max_length=255)
+    description: str | None = None
+    delta_amount_minor: int | None = Field(default=None, gt=0)
     # Email the one-time approval link to the client.
     send_email: bool = False
 
@@ -59,10 +59,10 @@ class ScopeChangeResponse(BaseModel):
     workspace_id: str
     engagement_id: str
     client_id: str
-    expense_id: Optional[str] = None
+    expense_id: str | None = None
     change_type: str
     title: str
-    description: Optional[str] = None
+    description: str | None = None
     delta_amount_minor: int
     currency: str
     status: str
@@ -70,14 +70,14 @@ class ScopeChangeResponse(BaseModel):
     # Returned only when the link is created or regenerated. The raw token is
     # never persisted, so later reads cannot expose it again. Only the URL is
     # returned, not the bare token, to keep the secret out of logs and caches.
-    approval_url: Optional[str] = None
-    approval_token_expires_at: Optional[datetime] = None
+    approval_url: str | None = None
+    approval_token_expires_at: datetime | None = None
     approval_email_queued: bool = False
 
-    accepted_at: Optional[datetime] = None
-    accepted_by_name: Optional[str] = None
-    declined_at: Optional[datetime] = None
-    decline_reason: Optional[str] = None
+    accepted_at: datetime | None = None
+    accepted_by_name: str | None = None
+    declined_at: datetime | None = None
+    decline_reason: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -99,5 +99,5 @@ class EngagementMarginResponse(BaseModel):
     non_billable_costs_minor: int
     total_costs_minor: int
     net_margin_minor: int
-    baseline_expense_cap_minor: Optional[int] = None
-    effective_expense_cap_minor: Optional[int] = None
+    baseline_expense_cap_minor: int | None = None
+    effective_expense_cap_minor: int | None = None

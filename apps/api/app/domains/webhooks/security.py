@@ -1,14 +1,15 @@
 import hashlib
 import hmac
-from typing import Any, Mapping, Optional
+from collections.abc import Mapping
+from typing import Any
 
 from fastapi import HTTPException
 
 
 def verify_paystack_signature(
     raw_body: bytes,
-    signature: Optional[str],
-    secret: Optional[str],
+    signature: str | None,
+    secret: str | None,
 ) -> None:
     """Rejects unverifiable Paystack webhooks instead of silently accepting them."""
     if not secret or not secret.strip():
@@ -41,7 +42,7 @@ def paystack_event_reference(
 
 
 def paystack_idempotency_key(
-    event_type: Optional[str],
+    event_type: str | None,
     data: Mapping[str, Any],
     payload: Mapping[str, Any],
     raw_body: bytes,

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Mapping, Any
+from datetime import UTC, datetime
+from typing import Any
 
 from app.domains.entitlements.catalog import (
+    ENTITLEMENT_KEYS,
     FREE_PLAN,
     PAID_PLANS,
     PLAN_ENTITLEMENTS,
-    ENTITLEMENT_KEYS,
 )
 
 
@@ -30,9 +31,9 @@ def _utc(value: datetime | None) -> datetime | None:
         return None
 
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
+        return value.replace(tzinfo=UTC)
 
-    return value.astimezone(timezone.utc)
+    return value.astimezone(UTC)
 
 
 def _normalise_plan(value: Any) -> str:
@@ -71,11 +72,14 @@ def _apply_overrides(
             if type(value) is not bool:
                 raise ValueError(f"Entitlement {key} requires a boolean override.")
 
-        elif isinstance(current_value, int) or current_value is None:
-            if value is not None and (type(value) is not int or value < 0):
-                raise ValueError(
-                    f"Entitlement {key} requires a non-negative integer " "or null."
-                )
+        elif (
+            (isinstance(current_value, int) or current_value is None)
+            and value is not None
+            and (type(value) is not int or value < 0)
+        ):
+            raise ValueError(
+                f"Entitlement {key} requires a non-negative integer or null."
+            )
 
         resolved[key] = value
 
@@ -98,7 +102,7 @@ def resolve_entitlements(
     This avoids removing access from existing records that predate complete
     billing-period data. Such records should be reviewed and backfilled.
     """
-    current_time = _utc(now or datetime.now(timezone.utc))
+    current_time = _utc(now or datetime.now(UTC))
     assert current_time is not None
 
     current_period_end = _utc(getattr(subscription, "current_period_end", None))

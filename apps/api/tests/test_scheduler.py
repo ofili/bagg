@@ -87,7 +87,6 @@ async def test_scheduler_waits_when_leadership_is_unavailable(monkeypatch):
         if attempts == 1:
             stop_event.set()
 
-        return None
 
     monkeypatch.setattr(scheduler, "acquire_leadership", acquire)
 

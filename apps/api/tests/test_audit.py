@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -57,7 +57,7 @@ async def test_record_audit_event_creates_event_and_flushes():
 @pytest.mark.asyncio
 async def test_record_audit_event_accepts_explicit_aware_timestamp():
     db = FakeAsyncSession()
-    timestamp = datetime(2026, 11, 26, 10, 30, tzinfo=timezone.utc)
+    timestamp = datetime(2026, 11, 26, 10, 30, tzinfo=UTC)
 
     event = await record_audit_event(
         db,
@@ -210,7 +210,7 @@ async def test_audit_event_rejects_database_update(db_session):
         entity_id="update_test",
         outcome="success",
         metadata_json={},
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
     )
     db_session.add(event)
     await db_session.flush()
@@ -235,7 +235,7 @@ async def test_audit_event_rejects_database_delete(db_session):
         entity_id="delete_test",
         outcome="success",
         metadata_json={},
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
     )
     db_session.add(event)
     await db_session.flush()
@@ -256,7 +256,7 @@ async def test_audit_event_rejects_truncate(db_session):
         entity_id="truncate_test",
         outcome="success",
         metadata_json={},
-        occurred_at=datetime.now(timezone.utc),
+        occurred_at=datetime.now(UTC),
     )
     db_session.add(event)
     await db_session.flush()

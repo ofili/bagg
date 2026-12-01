@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, timezone
+from datetime import date
 
 from fastapi import HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.money import format_money
@@ -20,9 +20,8 @@ from app.domains.invoices.presenter import map_invoice_to_response
 from app.domains.invoices.schemas import InvoiceReceiptSummary
 from app.domains.lifecycle.service import (
     invoice_balance_minor,
-    record_payment_claim_created,
     record_document_first_view,
-    record_status_event,
+    record_payment_claim_created,
     transition_document,
 )
 from app.domains.payments.models import PaymentClaim

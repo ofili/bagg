@@ -1,6 +1,6 @@
 import secrets
-from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import and_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,7 +58,7 @@ class SecurityService:
         self,
         *,
         user_id: str,
-        workspace_id: Optional[str],
+        workspace_id: str | None,
         purpose: str,
         payload: dict[str, Any],
         destination: str,
@@ -66,7 +66,7 @@ class SecurityService:
         if purpose not in ALLOWED_PURPOSES:
             raise BadRequestException("Unsupported security operation")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         code = generate_verification_code()
         operation_id = secrets.token_urlsafe(24)
@@ -98,12 +98,12 @@ class SecurityService:
         *,
         challenge_id: str,
         user_id: str,
-        workspace_id: Optional[str],
+        workspace_id: str | None,
         purpose: str,
         payload: dict[str, Any],
         code: str,
     ) -> SecurityChallenge:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         result = await self.db.execute(
             select(SecurityChallenge)
@@ -172,7 +172,7 @@ class SecurityService:
         *,
         user_id: str,
     ) -> int:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         result = await self.db.execute(
             update(SecurityChallenge)
@@ -191,7 +191,7 @@ class SecurityService:
         *,
         user_id: str,
     ) -> list[str]:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         await self.db.execute(
             update(AccountRecoveryCode)
@@ -226,7 +226,7 @@ class SecurityService:
         user_id: str,
         code: str,
     ) -> AccountRecoveryCode:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         code_hash = hash_recovery_code(code)
 
         result = await self.db.execute(
@@ -258,14 +258,14 @@ class SecurityService:
         *,
         event_type: str,
         outcome: str,
-        user_id: Optional[str] = None,
-        workspace_id: Optional[str] = None,
-        resource_type: Optional[str] = None,
-        resource_id: Optional[str] = None,
-        ip_address: Optional[str] = None,
-        user_agent: Optional[str] = None,
-        correlation_id: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None,
+        user_id: str | None = None,
+        workspace_id: str | None = None,
+        resource_type: str | None = None,
+        resource_id: str | None = None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+        correlation_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> SecurityAuditEvent:
         event = SecurityAuditEvent(
             user_id=user_id,
@@ -303,7 +303,7 @@ class SecurityService:
         a failed mutation rolls back both the mutation and challenge use.
         """
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         verification_cutoff = now - timedelta(
             minutes=self.CHALLENGE_MINUTES
         )
@@ -354,7 +354,7 @@ class SecurityService:
         *,
         challenge_id: str,
         user_id: str,
-        workspace_id: Optional[str],
+        workspace_id: str | None,
         code: str,
     ) -> SecurityChallenge:
         """
@@ -364,7 +364,7 @@ class SecurityService:
         details remain server-owned.
         """
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         result = await self.db.execute(
             select(SecurityChallenge)

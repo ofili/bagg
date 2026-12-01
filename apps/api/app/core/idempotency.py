@@ -1,9 +1,10 @@
-from typing import Optional
+
 from fastapi import Header, HTTPException, status
 
+
 async def verify_idempotency_key(
-    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")
-) -> Optional[str]:
+    idempotency_key: str | None = Header(None, alias="Idempotency-Key")
+) -> str | None:
     """
     Validates idempotency key header format if supplied.
     """

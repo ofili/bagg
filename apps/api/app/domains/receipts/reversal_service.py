@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -16,7 +16,6 @@ from app.core.errors import (
 from app.domains.audit.service import record_audit_event
 from app.domains.invoices.models import Invoice
 from app.domains.lifecycle.service import (
-    invoice_balance_minor,
     invoice_target_payable,
     record_receipt_reversal_created,
     transition_document,
@@ -211,7 +210,7 @@ async def create_reversal(
         idempotency_key=idempotency_key,
         reversed_by_user_id=actor_user_id,
         evidence_reference=evidence_reference,
-        posted_at=(datetime.now(timezone.utc) if initial_status == "posted" else None),
+        posted_at=(datetime.now(UTC) if initial_status == "posted" else None),
     )
 
     db.add(reversal)
@@ -401,7 +400,7 @@ async def post_pending_reversal(
     if confirmed_evidence:
         reversal.evidence_reference = confirmed_evidence
 
-    reversal.posted_at = datetime.now(timezone.utc)
+    reversal.posted_at = datetime.now(UTC)
 
     transition_document(
         db,

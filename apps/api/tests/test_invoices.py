@@ -1,9 +1,9 @@
 import asyncio
-
 import uuid
+
 import pytest
-from datetime import date, timedelta
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
+
 from app.main import app
 from tests.helpers import login_code_for
 
@@ -14,7 +14,7 @@ async def test_invoice_drafting_and_sequential_numbering_lifecycle():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Step 0: Auth - login
         test_email = f"creator-{uuid.uuid4().hex[:6]}@lagos.agency"
-        req_res = await client.post("/auth/magic-link", json={"email": test_email})
+        await client.post("/auth/magic-link", json={"email": test_email})
         code = login_code_for(test_email)
         verify_res = await client.post(
             "/auth/verify",

@@ -2,9 +2,9 @@ import hashlib
 import hmac
 import re
 import secrets
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import and_, select, text, update
+from sqlalchemy import and_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -63,7 +63,7 @@ class AuthService:
 
         code = f"{secrets.randbelow(900000) + 100000}"
         token = secrets.token_urlsafe(32)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Serialize OTP issuance for this email address. The advisory lock is
         # transaction-scoped, so the caller controls when the challenge and
@@ -295,6 +295,7 @@ class AuthService:
             session = UserSession(
                 id=hash_session_token(raw_session_token),
                 user_id=user.id,
+                workspace_id=workspace.id,
                 expires_at=now + timedelta(days=self.SESSION_DAYS),
             )
 
@@ -317,7 +318,7 @@ class AuthService:
         if not raw_session_token:
             return None
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         session_result = await self.db.execute(
             select(UserSession).where(
@@ -330,37 +331,29 @@ class AuthService:
         )
         session = session_result.scalars().first()
 
-        if session is None:
+        if session is None or not session.workspace_id:
             return None
 
         user_result = await self.db.execute(
-            select(User).where(User.id == session.user_id)
+            select(User).where(
+                User.id == session.user_id,
+                User.is_active.is_(True),
+            )
         )
         user = user_result.scalars().first()
 
-        if user is None or not user.is_active:
-            return None
-
-        # Absolute expiry: never extend a session during normal use.
-        user_result = await self.db.execute(
-            select(User).where(User.id == session.user_id)
-        )
-
-        user = user_result.scalars().first()
-        if user is None or not user.is_active:
+        if user is None:
             return None
 
         workspace_result = await self.db.execute(
-            select(Workspace)
-            .where(Workspace.owner_id == user.id)
-            .order_by(Workspace.created_at.asc())
+            select(Workspace).where(
+                Workspace.id == session.workspace_id,
+                Workspace.owner_id == user.id,
+            )
         )
         workspace = workspace_result.scalars().first()
 
-        if workspace is None:
-            return None
-
-        return user, workspace
+        return None if workspace is None else (user, workspace)
 
     async def revoke_session(self, raw_session_token: str) -> None:
         if not raw_session_token:
@@ -381,7 +374,7 @@ class AuthService:
 
         Returns the number of sessions revoked.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         result = await self.db.execute(
             update(UserSession)
@@ -393,3 +386,49 @@ class AuthService:
         )
         await self.db.commit()
         return result.rowcount or 0
+    
+    async def activate_workspace(
+        self,
+        raw_session_token: str,
+        user_id: str,
+        workspace_id: str,
+    ) -> Workspace | None:
+        """Change the active workspace for this browser session only."""
+
+        if not raw_session_token:
+            return None
+
+        now = datetime.now(UTC)
+
+        session_result = await self.db.execute(
+            select(UserSession)
+            .where(
+                and_(
+                    UserSession.id == hash_session_token(raw_session_token),
+                    UserSession.user_id == user_id,
+                    UserSession.expires_at > now,
+                    UserSession.revoked_at.is_(None),
+                )
+            )
+            .with_for_update()
+        )
+        session = session_result.scalars().first()
+
+        if session is None:
+            return None
+
+        workspace_result = await self.db.execute(
+            select(Workspace).where(
+                Workspace.id == workspace_id,
+                Workspace.owner_id == user_id,
+            )
+        )
+        workspace = workspace_result.scalars().first()
+
+        if workspace is None:
+            return None
+
+        session.workspace_id = workspace.id
+        await self.db.commit()
+
+        return workspace

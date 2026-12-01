@@ -1,7 +1,7 @@
-from decimal import Decimal, ROUND_HALF_UP
-from typing import Dict, Any, List
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
-CURRENCY_SPECS: Dict[str, Dict[str, Any]] = {
+CURRENCY_SPECS: dict[str, dict[str, Any]] = {
     "NGN": {"name": "Nigerian Naira", "symbol": "₦", "decimals": 2, "factor": 100, "locale": "en-NG"},
     "USD": {"name": "US Dollar", "symbol": "$", "decimals": 2, "factor": 100, "locale": "en-US"},
     "GBP": {"name": "British Pound", "symbol": "£", "decimals": 2, "factor": 100, "locale": "en-GB"},
@@ -16,20 +16,20 @@ def validate_currency(currency_code: str) -> bool:
     return currency_code.upper() in CURRENCY_SPECS
 
 
-def get_currency_spec(currency_code: str) -> Dict[str, Any]:
+def get_currency_spec(currency_code: str) -> dict[str, Any]:
     code = currency_code.upper()
     if code not in CURRENCY_SPECS:
         raise ValueError(f"Unsupported currency: {currency_code}")
     return CURRENCY_SPECS[code]
 
 
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Any, Dict, List
+from decimal import InvalidOperation
+from typing import Any
 
 
 def _require_nonnegative_integer(value: Any, field_name: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"{field_name} must be an integer.")
+        raise ValueError(f"{field_name} must be an integer.")  # noqa: TRY004
 
     if value < 0:
         raise ValueError(f"{field_name} cannot be negative.")
@@ -39,14 +39,14 @@ def _require_nonnegative_integer(value: Any, field_name: str) -> int:
 
 def _require_percentage(value: Any, field_name: str) -> Decimal:
     if isinstance(value, bool):
-        raise ValueError(f"{field_name} must be a valid percentage.")
+        raise ValueError(f"{field_name} must be a valid percentage.")  # noqa: TRY004
 
     try:
         percentage = Decimal(str(value))
     except (InvalidOperation, TypeError, ValueError) as e:
         raise ValueError(f"{field_name} must be a valid percentage.") from e
 
-    if not percentage.is_finite() or not Decimal("0") <= percentage <= Decimal("100"):
+    if not percentage.is_finite() or not Decimal(0) <= percentage <= Decimal(100):
         raise ValueError(f"{field_name} must be between 0 and 100.")
 
     return percentage
@@ -68,24 +68,24 @@ def calculate_tax_minor(
     if amount == 0 or rate == 0:
         return 0
 
-    tax = Decimal(amount) * rate / Decimal("100")
+    tax = Decimal(amount) * rate / Decimal(100)
 
     return int(
         tax.quantize(
-            Decimal("1"),
+            Decimal(1),
             rounding=ROUND_HALF_UP,
         )
     )
 
 
 def calculate_invoice_totals(
-    items: List[Dict[str, Any]],
+    items: list[dict[str, Any]],
     discount_minor: int = 0,
     tax_percent: float = 0.0,
     wht_percent: float = 0.0,
     deposit_percent: float = 0.0,
     deposit_amount_minor: int | None = None,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Calculate invoice totals using integer minor units.
 
@@ -96,7 +96,7 @@ def calculate_invoice_totals(
     Zero-valued quantities and prices remain supported.
     """
     if not isinstance(items, list):
-        raise ValueError("items must be a list.")
+        raise ValueError("items must be a list.")  # noqa: TRY004
 
     discount = _require_nonnegative_integer(
         discount_minor,
@@ -121,7 +121,7 @@ def calculate_invoice_totals(
 
     for index, item in enumerate(items):
         if not isinstance(item, dict):
-            raise ValueError(f"items[{index}] must be a dictionary.")
+            raise ValueError(f"items[{index}] must be a dictionary.")  # noqa: TRY004
 
         quantity = _require_nonnegative_integer(
             item.get("quantity", 1),

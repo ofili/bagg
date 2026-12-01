@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,9 +19,12 @@ class PersistenceBoundaryTests(unittest.TestCase):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
-            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-                if func.value.id == "db":
-                    found.add(func.attr)
+            if (
+                isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "db"
+            ):
+                found.add(func.attr)
         return found
 
     def test_invoice_and_quote_routers_do_not_import_other_routers(self) -> None:

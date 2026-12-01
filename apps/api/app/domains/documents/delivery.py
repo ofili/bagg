@@ -17,11 +17,11 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
+from app.domains.documents.artifacts.service import DocumentArtifactService
+from app.domains.documents.models import DocumentGenerationJob
 from app.domains.invoices.models import Invoice
 from app.domains.quotes.models import Quote
 from app.domains.receipts.models import Receipt
-from app.domains.documents.artifacts.service import DocumentArtifactService
-from app.domains.documents.models import DocumentGenerationJob
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ async def deliver_public_document(
 
         if (
             document.status not in publicly_accessible_statuses
-            or document.voided_at is not None
+            or getattr(document, "voided_at", None) is not None
         ):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,

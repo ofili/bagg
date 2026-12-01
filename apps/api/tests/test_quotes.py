@@ -1,18 +1,20 @@
 import uuid
-import pytest
 from datetime import date, timedelta
-from httpx import AsyncClient, ASGITransport
-from app.main import app
+
+import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from app.core.database import AsyncSessionLocal
+from app.domains.lifecycle.models import DocumentStatusEvent
+from app.domains.notifications.models import Notification
+from app.domains.quotes.models import Quote
+from app.main import app
 from tests.helpers import (
     authenticate_test_user,
     create_sent_quote,
 )
-from app.domains.lifecycle.models import DocumentStatusEvent
-from app.domains.notifications.models import Notification
-from app.domains.quotes.models import Quote
+
 
 @pytest.mark.asyncio
 async def test_quotes_full_lifecycle():

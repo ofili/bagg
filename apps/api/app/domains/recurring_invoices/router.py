@@ -8,9 +8,9 @@ from app.domains.auth.dependencies import get_current_user_and_workspace
 from app.domains.recurring_invoices import service
 from app.domains.recurring_invoices.schemas import (
     RecurringOccurrenceListResponse,
-    RecurringScheduleListResponse,
     RecurringOccurrenceResponse,
     RecurringScheduleCreate,
+    RecurringScheduleListResponse,
     RecurringScheduleResponse,
     RecurringScheduleUpdate,
     ResumeScheduleRequest,

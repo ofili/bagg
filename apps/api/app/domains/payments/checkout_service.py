@@ -1,20 +1,23 @@
 """Public invoice checkout use cases; sharing routes only adapt HTTP contracts."""
 
 from __future__ import annotations
-from datetime import datetime, timezone
+
+from datetime import UTC, datetime
+
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import settings
 from app.core.errors import NotFoundException
-from app.domains.payments.repository import PaymentRepository
+from app.domains.lifecycle.service import invoice_balance_minor
 from app.domains.payments.invoice_attempts import (
     create_invoice_payment_attempt,
-    mark_attempt_initialized,
     mark_attempt_initialization_failed,
-    require_attempt_for_invoice,
+    mark_attempt_initialized,
     mark_attempt_processing,
+    require_attempt_for_invoice,
 )
-from app.domains.lifecycle.service import invoice_balance_minor
+from app.domains.payments.repository import PaymentRepository
 from app.integrations.paystack import PaystackClient, PaystackError
 
 
@@ -275,7 +278,7 @@ async def verify_invoice_checkout(db: AsyncSession, token: str, reference: str) 
         )
     if attempt.status not in {"invalidated", "reconciliation_required", "succeeded"}:
         await mark_attempt_processing(db, attempt)
-        invoice.payment_processing_at = datetime.now(timezone.utc)
+        invoice.payment_processing_at = datetime.now(UTC)
         invoice.payment_processing_reference = attempt.provider_reference
     attempt.provider_status = provider_status
     attempt.provider_transaction_id = (

@@ -1,18 +1,15 @@
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import BadRequestException, NotFoundException
-
 from app.domains.audit.service import record_audit_event
 from app.domains.invoices.models import Invoice
 from app.domains.invoices.recall_models import InvoiceDocumentVersion
 from app.domains.invoices.repository import InvoiceRepository
-from app.integrations.email_outbox import supersede_active_document_emails
-
-from app.domains.reminders.service import cancel_invoice_reminders
 from app.domains.lifecycle.service import transition_document
+from app.domains.reminders.service import cancel_invoice_reminders
+from app.integrations.email_outbox import supersede_active_document_emails
 
 
 def _invoice_recall_audit_snapshot(invoice: Invoice) -> dict:
@@ -191,7 +188,7 @@ class InvoiceRecallService:
             issuance_generation=generation,
             snapshot=snapshot,
             share_token_hash=invoice.share_token_hash,
-            issued_at=datetime.now(timezone.utc),
+            issued_at=datetime.now(UTC),
         )
 
         repository.add_document_version(document_version)
@@ -207,7 +204,7 @@ class InvoiceRecallService:
         invoice_id: str,
         *,
         actor_user_id: str,
-        reason: Optional[str] = None,
+        reason: str | None = None,
         commit: bool = True,
     ) -> Invoice:
 
@@ -224,7 +221,7 @@ class InvoiceRecallService:
 
         audit_before = _invoice_recall_audit_snapshot(invoice)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # Find and mark the current issued snapshot as recalled.
         version = await InvoiceRepository(db).get_document_version(

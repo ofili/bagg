@@ -1,5 +1,4 @@
 
-from datetime import timezone
 
 from fastapi import (
     APIRouter,
@@ -16,14 +15,13 @@ from app.domains.auth.router import get_current_user_and_workspace
 from app.domains.security.email_change_schemas import (
     EmailChangeStartRequest,
     EmailChangeStartResponse,
-    EmailChangeVerifyRequest,
     EmailChangeStatusResponse,
+    EmailChangeVerifyRequest,
 )
 from app.domains.security.email_change_service import (
-    EmailChangeService,
     EmailChangeError,
+    EmailChangeService,
 )
-
 
 router = APIRouter(
     prefix="/security/email-change",

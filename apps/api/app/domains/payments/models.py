@@ -2,17 +2,17 @@ import uuid
 from datetime import date
 
 from sqlalchemy import (
-    Column,
-    String,
-    Boolean,
-    DateTime,
-    Date,
+    JSON,
     BigInteger,
+    Boolean,
+    Column,
+    Date,
+    DateTime,
     ForeignKey,
     Index,
-    Text,
-    JSON,
     Integer,
+    String,
+    Text,
     UniqueConstraint,
     text,
 )

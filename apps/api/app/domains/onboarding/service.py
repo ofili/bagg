@@ -12,7 +12,6 @@ from app.domains.onboarding.schemas import (
 )
 from app.domains.workspaces.models import Workspace
 
-
 BUSINESS_PROFILE_STEP = "business_profile"
 
 
@@ -69,8 +68,9 @@ class OnboardingService:
         # Update the existing workspace profile.
         workspace.business_name = business_name
         workspace.country = payload.country.upper()
-        if payload.timezone is not None:
-            workspace.timezone = payload.timezone
+        timezone = getattr(payload, "timezone", None)
+        if timezone is not None:
+            workspace.timezone = timezone
         workspace.default_currency = payload.default_currency.upper()
         workspace.address = (
             payload.address.strip()

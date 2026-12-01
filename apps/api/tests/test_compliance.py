@@ -5,11 +5,13 @@ Tests: US-SEC-01 (One-Click Data Export & Portability),
        US-SEC-03 (Right to Erasure / Account Deletion)
 """
 import uuid
-import pytest
 from datetime import date, timedelta
-from httpx import AsyncClient, ASGITransport
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
 from app.main import app
-from tests.helpers import create_sent_invoice, login_code_for
+from tests.helpers import create_payment_profile, create_sent_invoice, login_code_for
 
 
 @pytest.mark.asyncio
@@ -18,20 +20,30 @@ async def test_data_rights_compliance_and_security_lifecycle():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # --- Auth ---
         test_email = f"compliance-{uuid.uuid4().hex[:6]}@studio.ng"
-        req_res = await client.post("/auth/magic-link", json={"email": test_email})
+        await client.post("/auth/magic-link", json={"email": test_email})
         code = login_code_for(test_email)
-        verify_res = await client.post("/auth/verify", json={"email": test_email, "code": code})
+        verify_res = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code,
+                "intent": "signup",
+                "full_name": "Compliance Test",
+            },
+        )
         client.cookies.set("bagg_session", verify_res.cookies["bagg_session"])
 
         # --- Setup: Payment Profile ---
-        pp = await client.post("/payments/profiles", json={
-            "currency": "NGN",
-            "bank_name": "First Bank",
-            "account_name": "Compliance Studio Ltd",
-            "account_number": "1234567890",
-            "is_default": True,
-        })
-        assert pp.status_code == 201
+        await create_payment_profile(
+            client,
+            {
+                "currency": "NGN",
+                "bank_name": "First Bank",
+                "account_name": "Compliance Studio Ltd",
+                "account_number": "1234567890",
+                "is_default": True,
+            },
+        )
 
         # --- Setup: Client ---
         cl = await client.post("/clients", json={
@@ -111,26 +123,59 @@ async def test_data_rights_compliance_and_security_lifecycle():
         # Wrong confirmation phrase should fail
         bad_delete = await client.post("/compliance/delete-account", json={
             "confirmation_phrase": "delete",
+            "challenge_id": "dummy-challenge-id",
         })
         assert bad_delete.status_code == 400
+
+        # Step-up verification for account deletion
+        del_challenge_res = await client.post(
+            "/security/step-up/request",
+            json={
+                "purpose": "account_deletion",
+                "payload": {
+                    "action": "delete_account",
+                    "confirmation_phrase": "DELETE MY ACCOUNT",
+                },
+            },
+        )
+        assert del_challenge_res.status_code == 202, del_challenge_res.text
+        del_challenge = del_challenge_res.json()
+
+        del_verify_res = await client.post(
+            "/security/step-up/verify",
+            json={
+                "challenge_id": del_challenge["challenge_id"],
+                "code": del_challenge["code"],
+            },
+        )
+        assert del_verify_res.status_code == 200, del_verify_res.text
 
         # Correct deletion
         delete_res = await client.post("/compliance/delete-account", json={
             "confirmation_phrase": "DELETE MY ACCOUNT",
+            "challenge_id": del_challenge["challenge_id"],
             "reason": "Testing NDPA compliance",
         })
         assert delete_res.status_code == 200
         del_data = delete_res.json()
-        assert del_data["status"] == "deleted"
-        assert "NDPA" in del_data["message"]
+        assert del_data["status"] == "deactivated"
+        assert "deactivated" in del_data["message"]
         assert del_data["data_purge_scheduled_at"] is not None
 
         # ---- Verify all data is gone ----
 
         # Re-login with same email should create a fresh account
-        req2 = await client.post("/auth/magic-link", json={"email": test_email})
+        await client.post("/auth/magic-link", json={"email": test_email})
         code2 = login_code_for(test_email)
-        verify2 = await client.post("/auth/verify", json={"email": test_email, "code": code2})
+        verify2 = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code2,
+                "intent": "signup",
+                "full_name": "Compliance Test",
+            },
+        )
         client.cookies.set("bagg_session", verify2.cookies["bagg_session"])
 
         # No invoices should exist
@@ -148,6 +193,6 @@ async def test_data_rights_compliance_and_security_lifecycle():
         assert pp_list.status_code == 200
         assert len(pp_list.json()) == 0
 
-        # Old share link should be invalid
+        # Financial documents are retained after account deactivation.
         old_share = await client.get(f"/share/{share_token}")
-        assert old_share.status_code == 404
+        assert old_share.status_code == 200

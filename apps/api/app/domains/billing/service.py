@@ -6,14 +6,12 @@ own business rules and transaction decisions; repositories own SQL construction.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.billing.catalog import (
-    FREE_TIER_MONTHLY_SENDS_LIMIT,
     GRACE_PERIOD_DAYS,
 )
 from app.domains.billing.models import CreditLedgerEntry, Subscription
@@ -28,12 +26,12 @@ CREDIT_REASON_INITIAL_GRANT = "initial_grant"
 
 
 def _month_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
-    current = now or datetime.now(timezone.utc)
-    start = datetime(current.year, current.month, 1, tzinfo=timezone.utc)
+    current = now or datetime.now(UTC)
+    start = datetime(current.year, current.month, 1, tzinfo=UTC)
     if current.month == 12:
-        end = datetime(current.year + 1, 1, 1, tzinfo=timezone.utc)
+        end = datetime(current.year + 1, 1, 1, tzinfo=UTC)
     else:
-        end = datetime(current.year, current.month + 1, 1, tzinfo=timezone.utc)
+        end = datetime(current.year, current.month + 1, 1, tzinfo=UTC)
     return start, end
 
 
@@ -148,8 +146,8 @@ async def add_credits(
     workspace_id: str,
     amount: int,
     reason: str,
-    description: Optional[str],
-    reference: Optional[str],
+    description: str | None,
+    reference: str | None,
     db: AsyncSession,
     *,
     commit: bool = True,
@@ -244,12 +242,12 @@ async def activate_subscription(
         currency: str,
         amount_minor: int,
         processor: str,
-        processor_subscription_code: Optional[str],
-        processor_customer_code: Optional[str],
+        processor_subscription_code: str | None,
+        processor_customer_code: str | None,
         db: AsyncSession,
         *,
         billing_interval: str = "annual",
-        processor_plan_code: Optional[str] = None,
+        processor_plan_code: str | None = None,
         commit: bool = True,
 ) -> Subscription:
     if plan not in {"creator_pro", "professional"}:
@@ -267,7 +265,7 @@ async def activate_subscription(
         raise HTTPException(status_code=404, detail="Workspace not found.")
 
     subscription = await repository.get_subscription(workspace_id, lock=True)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     period_end = _add_billing_period(now, billing_interval)
 
     if subscription is None:
@@ -327,7 +325,7 @@ async def handle_failed_payment(
 
     if subscription.status != "past_due" or subscription.grace_period_end is None:
         subscription.status = "past_due"
-        subscription.grace_period_end = datetime.now(timezone.utc) + timedelta(
+        subscription.grace_period_end = datetime.now(UTC) + timedelta(
             days=GRACE_PERIOD_DAYS
         )
 
@@ -339,18 +337,17 @@ async def handle_failed_payment(
     return subscription
 
 
-from datetime import datetime, timezone
 
 
 def _parse_provider_datetime(value: str | None) -> datetime | None:
     if not value:
         return None
 
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    parsed = datetime.fromisoformat(value)
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
 
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 async def apply_subscription_renewal(
@@ -485,7 +482,7 @@ async def expire_due_subscriptions(
     batch_size: int = 100,
 ) -> int:
     """Downgrade expired subscriptions using workspace -> subscription lock order."""
-    current = now or datetime.now(timezone.utc)
+    current = now or datetime.now(UTC)
     repository = BillingRepository(db)
     workspace_ids = await repository.list_expirable_workspace_ids(current, batch_size)
     changed = 0

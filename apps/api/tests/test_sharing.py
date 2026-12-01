@@ -31,6 +31,8 @@ async def test_public_invoice_omits_unusable_legacy_payment_profile():
             json={
                 "email": email,
                 "code": login_code_for(email),
+                "intent": "signup",
+                "full_name": "Sharing Test",
             },
         )
         assert verify_response.status_code == 200, verify_response.text

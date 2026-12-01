@@ -1,4 +1,3 @@
-from typing import Optional
 
 from fastapi import (
     APIRouter,
@@ -46,7 +45,7 @@ async def get_payment_setup(
     response_model=list[PaymentProfileResponse],
 )
 async def list_profiles(
-    currency: Optional[str] = Query(None),
+    currency: str | None = Query(None),
     auth_data=Depends(require_authenticated_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -244,7 +243,6 @@ async def delete_profile(
         actor_user_id=user.id,
     )
 
-    return None
 
 
 @router.post("/claims", status_code=status.HTTP_410_GONE)

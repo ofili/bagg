@@ -25,10 +25,19 @@ WEBHOOK_SECRET = "sk_test_webhook_security_secret"
 async def authenticated_client() -> tuple[AsyncClient, str]:
     client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
     email = f"webhook-security-{uuid.uuid4().hex[:8]}@studio.ng"
-    request = await client.post("/auth/magic-link", json={"email": email})
+    await client.post("/auth/magic-link", json={"email": email})
+    code = login_code_for(email)
     verify = await client.post(
-        "/auth/verify", json={"email": email, "code": login_code_for(email)}
+        "/auth/verify",
+        json={
+            "email": email,
+            "code": code,
+            "intent": "signup",
+            "full_name": "Webhook Security Test",
+        },
     )
+
+    assert verify.status_code == 200, verify.text
     client.cookies.set("bagg_session", verify.cookies["bagg_session"])
     workspace = await client.get("/workspaces/current")
     return client, workspace.json()["id"]

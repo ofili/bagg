@@ -4,7 +4,7 @@ Covers the six correctness fixes that must precede the activation funnel:
 signup signal, stable numbering, honest delivery states, and atomic metering.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -24,7 +24,15 @@ async def _verify(client: AsyncClient, delivered: dict[str, str], email: str) ->
     res = await client.post("/auth/magic-link", json={"email": email})
     assert res.status_code == 200, res.text
     code = delivered[email.lower().strip()]
-    verify = await client.post("/auth/verify", json={"email": email, "code": code})
+    verify = await client.post(
+        "/auth/verify",
+        json={
+            "email": email,
+            "code": code,
+            "intent": "signup",
+            "full_name": "Phase0 Test",
+        },
+    )
     assert verify.status_code == 200, verify.text
     client.cookies.set("bagg_session", verify.cookies["bagg_session"])
     return verify.json()
@@ -167,7 +175,7 @@ async def _claim_message(message_id: str) -> None:
         assert message is not None
         message.status = "processing"
         message.locked_by = WORKER_ID
-        message.locked_at = datetime.now(timezone.utc)
+        message.locked_at = datetime.now(UTC)
         message.attempts = 1
         await session.commit()
 
@@ -378,7 +386,7 @@ async def test_failed_email_refunds_reserved_credit(monkeypatch):
             ).scalar_one()
             message.status = "processing"
             message.locked_by = WORKER_ID
-            message.locked_at = datetime.now(timezone.utc)
+            message.locked_at = datetime.now(UTC)
             message.attempts = 1
             message_id = message.id
             await session.commit()

@@ -29,7 +29,7 @@ class AttributionPayload(BaseModel):
         if value is None:
             return None
         if not isinstance(value, str):
-            raise ValueError("Attribution values must be strings.")
+            raise ValueError("Attribution values must be strings.")  # noqa: TRY004
         value = value.strip()
         return value[:500] or None
 

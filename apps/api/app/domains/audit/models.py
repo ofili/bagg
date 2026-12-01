@@ -1,11 +1,11 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import (
+    JSON,
     Column,
     DateTime,
     Index,
-    JSON,
     String,
 )
 from sqlalchemy.sql import func
@@ -101,7 +101,7 @@ class AuditEvent(Base):
     occurred_at = Column(
         DateTime(timezone=True),
         nullable=False,
-        default=lambda: datetime.now(timezone.utc),
+        default=lambda: datetime.now(UTC),
     )
 
     created_at = Column(

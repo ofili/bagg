@@ -1,14 +1,16 @@
 import uuid
-from datetime import date, timedelta, datetime, timezone
+from datetime import UTC, date, datetime, timedelta
+
 import pytest
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
-from app.main import app
+
 from app.core.database import AsyncSessionLocal
 from app.domains.reminders.models import ReminderJob
 from app.integrations.email_delivery import DeliveryOutcome, DeliveryResult
 from app.integrations.email_models import EmailOutbox
 from app.jobs.worker import WORKER_ID, record_result
+from app.main import app
 from tests.helpers import create_sent_invoice, login_code_for
 
 
@@ -25,7 +27,15 @@ async def test_automated_reminders_lifecycle(monkeypatch):
         req_res = await client.post("/auth/magic-link", json={"email": test_email})
         assert req_res.status_code == 200
         code = login_code_for(test_email)
-        verify_res = await client.post("/auth/verify", json={"email": test_email, "code": code})
+        verify_res = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code,
+                "intent": "signup",
+                "full_name": "Reminders Test",
+            },
+        )
         client.cookies.set("bagg_session", verify_res.cookies["bagg_session"])
 
         # Setup Client with email and phone
@@ -73,7 +83,7 @@ async def test_automated_reminders_lifecycle(monkeypatch):
         target_job_id = jobs[0]["id"]
         # Make this test's target job older than ordinary overdue jobs so
         # the global worker selects it first in a persistent test database.
-        past_due = datetime.now(timezone.utc) - timedelta(days=3650)
+        past_due = datetime(1990, 1, 1, tzinfo=UTC)
 
         async with AsyncSessionLocal() as session:
             await session.execute(
@@ -111,7 +121,7 @@ async def test_automated_reminders_lifecycle(monkeypatch):
             ).scalar_one()
             message.status = "processing"
             message.locked_by = WORKER_ID
-            message.locked_at = datetime.now(timezone.utc)
+            message.locked_at = datetime.now(UTC)
             message.attempts = 1
             message_id = message.id
             await session.commit()

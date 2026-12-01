@@ -105,10 +105,39 @@ export default function QuotesPage() {
     const quote = deliveryQuote;
     const email = deliveryEmail.trim();
 
+    if (method === 'email' && !email) {
+      setNotice({
+        kind: 'error',
+        text: 'Enter a client email address before sending.',
+      });
+      return;
+    }
+
     try {
       setDeliveryBusy(true);
       setSendingId(quote.id);
       setNotice(null);
+
+      // Save the recipient to the client record before asking the quote
+      // service to send. The send service reads client.email.
+      if (method === 'email' && email !== (quote.client_email?.trim() || '')) {
+        const clientResponse = await fetch(
+          `${API_BASE}/clients/${quote.client_id}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ email }),
+          },
+        );
+
+        if (!clientResponse.ok) {
+          throw await responseError(
+            clientResponse,
+            'Could not save the client email address.',
+          );
+        }
+      }
 
       const response = await fetch(`${API_BASE}/quotes/${quote.id}/send`, {
         method: 'POST',
@@ -120,22 +149,35 @@ export default function QuotesPage() {
       });
 
       if (!response.ok) {
-        throw await responseError(response, 'Could not send this quotes.');
+        throw await responseError(response, 'Could not send this quote.');
       }
 
       const result = await response.json();
 
-      if (method === 'whatsapp' && result.whatsapp_share_url) {
-        window.open(result.whatsapp_share_url, '_blank');
-      }
+      if (method === 'email') {
+        if (!result.email_queued && !result.email_sent) {
+          throw new Error(
+            result.message || 'Email delivery was not queued. Please retry.',
+          );
+        }
 
-      setNotice({
-        kind: 'success',
-        text:
-          method === 'email'
-            ? `Quote ${quote.quote_number} sent to ${email}.`
-            : `Quote ${quote.quote_number} ready to send via WhatsApp.`,
-      });
+        setNotice({
+          kind: 'success',
+          text: result.email_sent
+            ? `Quote ${quote.quote_number} was emailed to ${result.recipient_email || email}.`
+            : `Quote ${quote.quote_number} was queued for email delivery to ${result.recipient_email || email}.`,
+        });
+      } else {
+        if (!result.whatsapp_share_url) {
+          throw new Error('The WhatsApp share link could not be created.');
+        }
+
+        window.open(result.whatsapp_share_url, '_blank');
+        setNotice({
+          kind: 'success',
+          text: `Quote ${quote.quote_number} is ready to share via WhatsApp.`,
+        });
+      }
 
       closeDeliveryDialog();
       await table.reload();
@@ -145,7 +187,7 @@ export default function QuotesPage() {
         text:
           error instanceof Error
             ? error.message
-            : 'Failed to send the quotes.',
+            : 'Failed to send the quote.',
       });
     } finally {
       setDeliveryBusy(false);

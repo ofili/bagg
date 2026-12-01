@@ -13,23 +13,29 @@ def _confirmation_details(source: str | None) -> tuple[str, str, str]:
         return (
             "Payment verified by Paystack",
             "PAYSTACK-VERIFIED",
-            "This receipt records a transaction verified through Paystack "
-            "and recorded by Bagg.",
+            (
+                "This receipt records a transaction verified through Paystack "
+                "and recorded by Bagg."
+            ),
         )
 
     if (source or "").startswith("issuer"):
         return (
             "Payment confirmed by business",
             "BUSINESS-CONFIRMED",
-            "This receipt records the business's confirmation that funds "
-            "were received. Bagg has not independently verified bank settlement.",
+            (
+                "This receipt records the business's confirmation that funds "
+                "were received. Bagg has not independently verified bank settlement."
+            ),
         )
 
     return (
         "Payment confirmation recorded",
         "RECORD-STAMPED",
-        "Refer to the confirmation source shown on this receipt "
-        "for how the payment was recorded.",
+        (
+            "Refer to the confirmation source shown on this receipt "
+            "for how the payment was recorded."
+        ),
     )
 
 

@@ -6,7 +6,6 @@ from sqlalchemy import func, select
 
 from app.core.database import get_db
 from app.domains.activation.models import ProductEvent
-from app.domains.auth.models import User
 from app.domains.onboarding.models import OnboardingProgress
 from app.domains.workspaces.models import Workspace
 from app.main import app

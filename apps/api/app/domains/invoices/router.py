@@ -1,36 +1,32 @@
-from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.money import format_money
 from app.core.pagination import PaginatedResponse
-from app.domains.invoices import service
-from app.domains.sharing.schemas import CommentCreate, CommentResponse
-from app.domains.auth.dependencies import get_current_user_and_workspace, require_auth
-from fastapi import Request, Response
 from app.core.public_access import enforce_public_access
+from app.domains.auth.dependencies import get_current_user_and_workspace, require_auth
+from app.domains.documents.delivery import (
+    deliver_issued_document,
+    deliver_public_document,
+)
+from app.domains.invoices import service
 from app.domains.invoices.presenter import (
     generate_whatsapp_share_url,
     map_invoice_to_response,
     map_public_invoice_view,
 )
-from app.domains.documents.delivery import (
-    deliver_issued_document,
-    deliver_public_document,
-)
-
 from app.domains.invoices.schemas import (
     CurrencyMetricsResponse,
     CurrencyMonthMetricsResponse,
     DocumentStatusEventResponse,
     InvoiceCreate,
     InvoiceDocumentVersionResponse,
+    InvoiceRecallRequest,
     InvoiceResponse,
     InvoiceReviseRequest,
-    InvoiceRecallRequest,
     InvoiceRevisionResponse,
     InvoiceSendRequest,
     InvoiceSendResponse,
@@ -43,8 +39,9 @@ from app.domains.payments.schemas import (
     PaymentClaimRejectRequest,
     PaymentClaimResponse,
 )
-from app.domains.workspaces.models import Workspace
+from app.domains.sharing.schemas import CommentCreate, CommentResponse
 from app.domains.workspaces.dependencies import resolve_active_workspace
+from app.domains.workspaces.models import Workspace
 
 router = APIRouter(prefix="/invoices", tags=["Invoices"])
 
@@ -53,18 +50,18 @@ router = APIRouter(prefix="/invoices", tags=["Invoices"])
 async def list_invoices(
     page: int = Query(1, ge=1, description="Page number"),
     per_page: int = Query(20, ge=1, le=100, description="Items per page"),
-    search: Optional[str] = Query(
+    search: str | None = Query(
         None, description="Search by invoice number or client name"
     ),
     sort_by: str = Query("sequence_number", description="Column to sort by"),
     sort_order: str = Query("desc", description="Sort order: asc or desc"),
-    client_id: Optional[str] = Query(None, description="Filter by client ID"),
-    status_filter: Optional[str] = Query(
+    client_id: str | None = Query(None, description="Filter by client ID"),
+    status_filter: str | None = Query(
         None,
         alias="status",
         description="Filter by status (draft, sent, viewed, payment_claimed, partially_paid, paid, overdue, void/cancelled)",
     ),
-    currency: Optional[str] = Query(None, description="Filter by currency"),
+    currency: str | None = Query(None, description="Filter by currency"),
     workspace: Workspace = Depends(resolve_active_workspace),
     db: AsyncSession = Depends(get_db),
 ):
@@ -92,7 +89,7 @@ async def list_invoices(
     )
 
 
-@router.get("/metrics", response_model=List[CurrencyMetricsResponse])
+@router.get("/metrics", response_model=list[CurrencyMetricsResponse])
 async def get_invoice_metrics(
     workspace: Workspace = Depends(resolve_active_workspace),
     db: AsyncSession = Depends(get_db),
@@ -103,7 +100,7 @@ async def get_invoice_metrics(
 
 @router.get(
     "/metrics/history",
-    response_model=List[CurrencyMonthMetricsResponse],
+    response_model=list[CurrencyMonthMetricsResponse],
 )
 async def get_invoice_metrics_history(
     months: int = Query(
@@ -170,7 +167,7 @@ async def finalize_invoice(
 @router.post("/{invoice_id}/send", response_model=InvoiceSendResponse)
 async def send_invoice(
     invoice_id: str,
-    payload: Optional[InvoiceSendRequest] = None,
+    payload: InvoiceSendRequest | None = None,
     workspace: Workspace = Depends(resolve_active_workspace),
     db: AsyncSession = Depends(get_db),
 ):
@@ -239,7 +236,7 @@ async def regenerate_share_link(
 @router.post("/{invoice_id}/recall", response_model=InvoiceResponse)
 async def recall_invoice(
     invoice_id: str,
-    payload: Optional[InvoiceRecallRequest] = None,
+    payload: InvoiceRecallRequest | None = None,
     workspace: Workspace = Depends(resolve_active_workspace),
     auth_data=Depends(get_current_user_and_workspace),
     db: AsyncSession = Depends(get_db),
@@ -275,7 +272,7 @@ async def revise_invoice(
     )
 
 
-@router.get("/{invoice_id}/revisions", response_model=List[InvoiceRevisionResponse])
+@router.get("/{invoice_id}/revisions", response_model=list[InvoiceRevisionResponse])
 async def list_invoice_revisions(
     invoice_id: str,
     workspace: Workspace = Depends(resolve_active_workspace),
@@ -306,12 +303,11 @@ async def delete_invoice(
     db: AsyncSession = Depends(get_db),
 ):
     await service.delete_draft_invoice(db, workspace, invoice_id)
-    return None
 
 
 @router.get(
     "/{invoice_id}/status-events",
-    response_model=List[DocumentStatusEventResponse],
+    response_model=list[DocumentStatusEventResponse],
 )
 async def list_invoice_status_events(
     invoice_id: str,
@@ -321,7 +317,7 @@ async def list_invoice_status_events(
     return await service.list_invoice_status_events(db, workspace, invoice_id)
 
 
-@router.get("/{invoice_id}/claims", response_model=List[PaymentClaimResponse])
+@router.get("/{invoice_id}/claims", response_model=list[PaymentClaimResponse])
 async def list_invoice_claims(
     invoice_id: str,
     workspace: Workspace = Depends(resolve_active_workspace),
@@ -337,7 +333,7 @@ async def list_invoice_claims(
 async def confirm_payment_claim(
     invoice_id: str,
     claim_id: str,
-    payload: Optional[PaymentClaimConfirmRequest] = None,
+    payload: PaymentClaimConfirmRequest | None = None,
     workspace: Workspace = Depends(resolve_active_workspace),
     auth_data=Depends(get_current_user_and_workspace),
     db: AsyncSession = Depends(get_db),
@@ -387,7 +383,7 @@ async def update_wht_credit_note(
     return map_invoice_to_response(invoice, business_name=workspace.business_name)
 
 
-@router.get("/{id}/comments", response_model=List[CommentResponse])
+@router.get("/{id}/comments", response_model=list[CommentResponse])
 async def list_invoice_comments(
     id: str,
     workspace: Workspace = Depends(resolve_active_workspace),
@@ -489,7 +485,7 @@ async def get_public_invoice(
 
 @router.get(
     "/{invoice_id}/document-versions",
-    response_model=List[InvoiceDocumentVersionResponse],
+    response_model=list[InvoiceDocumentVersionResponse],
 )
 async def list_invoice_document_versions(
     invoice_id: str,

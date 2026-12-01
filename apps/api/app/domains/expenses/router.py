@@ -1,10 +1,9 @@
-from typing import List
+
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.domains.workspaces.dependencies import resolve_active_workspace
-from app.domains.workspaces.models import Workspace
+from app.domains.expenses import service as expense_service
 from app.domains.expenses.schemas import (
     AddExpensesToInvoiceRequest,
     AddExpensesToInvoiceResponse,
@@ -15,7 +14,8 @@ from app.domains.expenses.schemas import (
     ExpenseUpdate,
     PublicExpenseView,
 )
-from app.domains.expenses import service as expense_service
+from app.domains.workspaces.dependencies import resolve_active_workspace
+from app.domains.workspaces.models import Workspace
 from app.integrations.storage import StorageService
 
 router = APIRouter(prefix="/expenses", tags=["expenses"])
@@ -37,7 +37,7 @@ async def create_expense(
     )
 
 
-@router.get("/engagement/{engagement_id}", response_model=List[ExpenseResponse])
+@router.get("/engagement/{engagement_id}", response_model=list[ExpenseResponse])
 async def list_expenses_by_engagement(
     engagement_id: str,
     db: AsyncSession = Depends(get_db),

@@ -1,20 +1,20 @@
+from datetime import date, datetime
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from typing import Optional, List
-from datetime import datetime, date
 
 
 class ReceiptCreate(BaseModel):
     amount_paid_minor: int = Field(
         ..., gt=0, description="Amount paid in integer minor units (kobo/cents)"
     )
-    payment_date: Optional[date] = None
+    payment_date: date | None = None
     payment_method: str = Field(
         default="bank_transfer",
         description="bank_transfer, card, mobile_money, cash, manual",
     )
-    reference: Optional[str] = None
-    payer_name: Optional[str] = None
-    notes: Optional[str] = None
+    reference: str | None = None
+    payer_name: str | None = None
+    notes: str | None = None
     confirm_received: bool = Field(
         default=False,
         description="Issuer explicitly confirms the funds have been received",
@@ -38,7 +38,7 @@ class ReceiptReversalSummary(BaseModel):
     status: str
     reason: str
     created_at: datetime
-    posted_at: Optional[datetime] = None
+    posted_at: datetime | None = None
 
 
 class ReceiptResponse(BaseModel):
@@ -48,10 +48,10 @@ class ReceiptResponse(BaseModel):
     bagg_reference: str
     workspace_id: str
     client_id: str
-    client_name: Optional[str] = None
+    client_name: str | None = None
     invoice_id: str
     invoice_number: str
-    payment_claim_id: Optional[str] = None
+    payment_claim_id: str | None = None
     receipt_number: str
     sequence_number: int
     currency: str
@@ -60,20 +60,20 @@ class ReceiptResponse(BaseModel):
     payment_date: date
     payment_method: str
     evidence_classification: str = "legacy_unclassified"
-    reversals: List["ReceiptReversalResponse"] = Field(default_factory=list)
-    reference: Optional[str] = None
-    payer_name: Optional[str] = None
-    notes: Optional[str] = None
+    reversals: list["ReceiptReversalResponse"] = Field(default_factory=list)
+    reference: str | None = None
+    payer_name: str | None = None
+    notes: str | None = None
     is_verified: bool
-    verified_at: Optional[datetime] = None
+    verified_at: datetime | None = None
     verification_code: str
     confirmation_source: str = "legacy"
-    confirmed_by_user_id: Optional[str] = None
-    provider: Optional[str] = None
-    provider_reference: Optional[str] = None
-    share_token: Optional[str] = None
-    share_url: Optional[str] = None
-    whatsapp_share_url: Optional[str] = None
+    confirmed_by_user_id: str | None = None
+    provider: str | None = None
+    provider_reference: str | None = None
+    share_token: str | None = None
+    share_url: str | None = None
+    whatsapp_share_url: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -89,20 +89,20 @@ class PublicReceiptView(BaseModel):
     balance_remaining_minor: int
     payment_date: date
     payment_method: str
-    reference: Optional[str] = None
-    payer_name: Optional[str] = None
+    reference: str | None = None
+    payer_name: str | None = None
     is_verified: bool
-    verified_at: Optional[datetime] = None
+    verified_at: datetime | None = None
     verification_code: str
     confirmation_source: str = "legacy"
-    provider: Optional[str] = None
+    provider: str | None = None
     evidence_classification: str = "legacy_unclassified"
-    reversals: List[ReceiptReversalSummary] = Field(default_factory=list)
-    notes: Optional[str] = None
+    reversals: list[ReceiptReversalSummary] = Field(default_factory=list)
+    notes: str | None = None
     business_name: str
-    business_logo_url: Optional[str] = None
-    business_brand_color: Optional[str] = None
-    client_name: Optional[str] = None
+    business_logo_url: str | None = None
+    business_brand_color: str | None = None
+    client_name: str | None = None
     show_badge: bool = True
 
 
@@ -112,7 +112,7 @@ class ReceiptReversalCreate(BaseModel):
     reversal_type: str
     reason: str = Field(..., min_length=3, max_length=2000)
     idempotency_key: str = Field(..., min_length=8, max_length=128)
-    evidence_reference: Optional[str] = Field(None, max_length=255)
+    evidence_reference: str | None = Field(None, max_length=255)
 
     @field_validator("reversal_type")
     @classmethod
@@ -127,7 +127,7 @@ class ReceiptReversalCreate(BaseModel):
 
 
 class ReceiptReversalPost(BaseModel):
-    evidence_reference: Optional[str] = Field(None, max_length=255)
+    evidence_reference: str | None = Field(None, max_length=255)
 
 
 class ReceiptReversalResponse(BaseModel):
@@ -139,10 +139,10 @@ class ReceiptReversalResponse(BaseModel):
     status: str
     reason: str
     idempotency_key: str
-    evidence_reference: Optional[str] = None
-    reversed_by_user_id: Optional[str] = None
+    evidence_reference: str | None = None
+    reversed_by_user_id: str | None = None
     created_at: datetime
-    posted_at: Optional[datetime] = None
+    posted_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -161,10 +161,10 @@ class ClientStatementResponse(BaseModel):
     client_id: str
     client_name: str
     currency: str
-    date_from: Optional[date] = None
-    date_to: Optional[date] = None
+    date_from: date | None = None
+    date_to: date | None = None
     opening_balance_minor: int = 0
-    entries: List[StatementEntry] = Field(default_factory=list)
+    entries: list[StatementEntry] = Field(default_factory=list)
     total_invoiced_minor: int = 0
     total_paid_minor: int = 0
     closing_balance_minor: int = 0

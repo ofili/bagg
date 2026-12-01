@@ -1,8 +1,9 @@
 import uuid
-from datetime import date, timedelta
+
 import pytest
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
+
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.domains.billing.models import BillingCheckout
@@ -80,7 +81,17 @@ async def test_subscriptions_and_monetization_lifecycle(monkeypatch):
         req_res = await client.post("/auth/magic-link", json={"email": test_email})
         assert req_res.status_code == 200
         code = login_code_for(test_email)
-        verify_res = await client.post("/auth/verify", json={"email": test_email, "code": code})
+        verify_res = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code,
+                "intent": "signup",
+                "full_name": "Creator Monetization Test",
+            },
+        )
+
+        assert verify_res.status_code == 200, verify_res.text
         client.cookies.set("bagg_session", verify_res.cookies["bagg_session"])
 
         # Fetch current workspace
@@ -307,4 +318,67 @@ async def test_subscriptions_and_monetization_lifecycle(monkeypatch):
         sub_after_cancel = await client.get("/billing/subscription")
 
         assert sub_after_cancel.json()["cancel_at_period_end"] is True
-        assert sub_after_cancel.json()["tier"] == "creator_pro" 
+        assert sub_after_cancel.json()["tier"] == "creator_pro"
+
+
+@pytest.mark.asyncio
+async def test_checkout_retry_after_gateway_502_allows_same_idempotency_key(monkeypatch):
+    monkeypatch.setattr(settings, "PAYSTACK_SECRET_KEY", WEBHOOK_SECRET)
+    monkeypatch.setattr(
+        settings,
+        "PAYSTACK_PLAN_CREATOR_PRO_MONTHLY",
+        "PLN_CREATOR_PRO_MONTHLY_TEST",
+    )
+
+    attempts = 0
+
+    async def flaky_initialize(self, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("Paystack unavailable")
+        return {
+            "authorization_url": "https://checkout.paystack.com/retry-ok",
+            "reference": kwargs["reference"],
+        }
+
+    monkeypatch.setattr(
+        "app.domains.billing.checkout_service.PaystackClient.initialize_payment",
+        flaky_initialize,
+    )
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        test_email = f"retry-{uuid.uuid4().hex[:6]}@monetization.africa"
+        req_res = await client.post("/auth/magic-link", json={"email": test_email})
+        assert req_res.status_code == 200
+        code = login_code_for(test_email)
+        verify_res = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code,
+                "intent": "signup",
+                "full_name": "Creator Retry Test",
+            },
+        )
+
+        assert verify_res.status_code == 200, verify_res.text
+        client.cookies.set("bagg_session", verify_res.cookies["bagg_session"])
+
+        idem_key = f"retry-{uuid.uuid4().hex}"
+        first_res = await client.post(
+            "/billing/checkout",
+            json={"plan": "creator_pro", "billing_interval": "monthly"},
+            headers={"Idempotency-Key": idem_key},
+        )
+        assert first_res.status_code == 502
+
+        retry_res = await client.post(
+            "/billing/checkout",
+            json={"plan": "creator_pro", "billing_interval": "monthly"},
+            headers={"Idempotency-Key": idem_key},
+        )
+        assert retry_res.status_code == 201
+        assert retry_res.json()["authorization_url"] == "https://checkout.paystack.com/retry-ok"
+

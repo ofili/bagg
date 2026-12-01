@@ -1,7 +1,8 @@
 from datetime import datetime
-from typing import Optional, List
-from sqlalchemy import select, func, update
+
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.security import hash_token
 from app.domains.expenses.models import Expense
 
@@ -15,7 +16,7 @@ class ExpenseRepository:
 
     async def get_by_id(
         self, workspace_id: str, expense_id: str, for_update: bool = False
-    ) -> Optional[Expense]:
+    ) -> Expense | None:
         query = select(Expense).where(
             Expense.workspace_id == workspace_id,
             Expense.id == expense_id,
@@ -26,8 +27,8 @@ class ExpenseRepository:
         return result.scalar_one_or_none()
 
     async def get_for_update_by_ids(
-        self, workspace_id: str, expense_ids: List[str]
-    ) -> List[Expense]:
+        self, workspace_id: str, expense_ids: list[str]
+    ) -> list[Expense]:
         query = (
             select(Expense)
             .where(
@@ -39,7 +40,7 @@ class ExpenseRepository:
         result = await self.db.execute(query)
         return list(result.scalars().all())
 
-    async def get_by_approval_token(self, token: str, for_update: bool = False) -> Optional[Expense]:
+    async def get_by_approval_token(self, token: str, for_update: bool = False) -> Expense | None:
         token_hash = hash_token(token)
         query = select(Expense).where(
             Expense.approval_token_hash == token_hash
@@ -54,7 +55,7 @@ class ExpenseRepository:
         workspace_id: str,
         engagement_id: str,
         include_non_billable: bool = True,
-    ) -> List[Expense]:
+    ) -> list[Expense]:
         query = select(Expense).where(
             Expense.workspace_id == workspace_id,
             Expense.engagement_id == engagement_id,
@@ -69,7 +70,7 @@ class ExpenseRepository:
         self,
         workspace_id: str,
         engagement_id: str,
-        exclude_expense_id: Optional[str] = None,
+        exclude_expense_id: str | None = None,
     ) -> int:
         query = select(func.coalesce(func.sum(Expense.amount_minor), 0)).where(
             Expense.workspace_id == workspace_id,

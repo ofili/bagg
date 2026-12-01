@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,7 +21,7 @@ router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 @router.post("/paystack", status_code=status.HTTP_200_OK)
 async def paystack_webhook(
     request: Request,
-    x_paystack_signature: Optional[str] = Header(None),
+    x_paystack_signature: str | None = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
     """Verify and dispatch Paystack events to the owning application domain."""

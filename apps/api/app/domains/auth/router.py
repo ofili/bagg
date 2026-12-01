@@ -5,6 +5,10 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.proxy import get_client_ip
 from app.core.rate_limit import enforce_rate_limit
+from app.domains.auth.dependencies import (
+    get_current_user_and_workspace,
+    get_session_token,
+)
 from app.domains.auth.schemas import (
     AuthResponse,
     MagicLinkRequest,
@@ -12,10 +16,6 @@ from app.domains.auth.schemas import (
     VerifyCodeRequest,
 )
 from app.domains.auth.service import AuthService
-from app.domains.auth.dependencies import (
-    get_current_user_and_workspace,
-    get_session_token,
-)
 from app.domains.workspaces.schemas import WorkspaceResponse
 
 router = APIRouter(prefix="/auth", tags=["Auth"])

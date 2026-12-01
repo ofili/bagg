@@ -3,7 +3,6 @@
 No SQLAlchemy statements or persistence operations belong here.
 """
 
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,20 +13,19 @@ from app.domains.clients.models import Client, Contact
 from app.domains.clients.repository import ClientRepository
 from app.domains.clients.schemas import (
     ClientCreate,
-    ClientUpdate,
-    ClientResponse,
     ClientDetailResponse,
+    ClientResponse,
+    ClientUpdate,
     ContactCreate,
-    ContactUpdate,
     ContactResponse,
+    ContactUpdate,
 )
 from app.domains.clients.service import (
-    ClientService,
-    ClientNotFoundError,
-    ContactNotFoundError,
     BusinessContactInvariantError,
+    ClientNotFoundError,
+    ClientService,
+    ContactNotFoundError,
 )
-from app.domains.workspaces.dependencies import resolve_active_workspace
 from app.domains.workspaces.models import Workspace
 
 router = APIRouter(prefix="/clients", tags=["Clients"])
@@ -71,29 +69,29 @@ def _client_response(
         "invoice_count": 0,
     }
 
-    values = dict(
-        id=client.id,
-        bagg_reference=client.bagg_reference,
-        workspace_id=client.workspace_id,
-        name=client.name,
-        client_type=client.client_type,
-        email=client.email,
-        phone=client.phone,
-        address=client.address,
-        country=client.country,
-        preferred_currency=client.preferred_currency,
-        default_payment_terms_days=client.default_payment_terms_days,
-        tax_id=client.tax_id,
-        notes=client.notes,
-        contacts=[_contact_response(contact) for contact in client.contacts],
-        total_invoiced_minor=preferred["total_invoiced_minor"],
-        total_paid_minor=preferred["total_paid_minor"],
-        total_outstanding_minor=preferred["total_outstanding_minor"],
-        invoice_count=preferred["invoice_count"],
-        financial_summary_by_currency=summaries,
-        created_at=client.created_at,
-        updated_at=client.updated_at,
-    )
+    values = {
+        "id": client.id,
+        "bagg_reference": client.bagg_reference,
+        "workspace_id": client.workspace_id,
+        "name": client.name,
+        "client_type": client.client_type,
+        "email": client.email,
+        "phone": client.phone,
+        "address": client.address,
+        "country": client.country,
+        "preferred_currency": client.preferred_currency,
+        "default_payment_terms_days": client.default_payment_terms_days,
+        "tax_id": client.tax_id,
+        "notes": client.notes,
+        "contacts": [_contact_response(contact) for contact in client.contacts],
+        "total_invoiced_minor": preferred["total_invoiced_minor"],
+        "total_paid_minor": preferred["total_paid_minor"],
+        "total_outstanding_minor": preferred["total_outstanding_minor"],
+        "invoice_count": preferred["invoice_count"],
+        "financial_summary_by_currency": summaries,
+        "created_at": client.created_at,
+        "updated_at": client.updated_at,
+    }
 
     if detail:
         return ClientDetailResponse(
@@ -126,11 +124,11 @@ def _raise_domain_error(exc: Exception):
 
 @router.get("/contacts", response_model=list[ContactResponse])
 async def list_contacts(
-    q: Optional[str] = Query(
+    q: str | None = Query(
         None,
         description="Search contacts by name, email, phone or client",
     ),
-    client_id: Optional[str] = Query(None),
+    client_id: str | None = Query(None),
     auth=Depends(require_auth),
     db: AsyncSession = Depends(get_db),
 ):
@@ -228,11 +226,11 @@ async def delete_contact(
 
 @router.get("", response_model=list[ClientResponse])
 async def list_clients(
-    q: Optional[str] = Query(
+    q: str | None = Query(
         None,
         description="Search by name, email, or phone",
     ),
-    currency: Optional[str] = Query(None),
+    currency: str | None = Query(None),
     auth=Depends(require_auth),
     db: AsyncSession = Depends(get_db),
 ):

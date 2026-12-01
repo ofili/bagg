@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -8,11 +8,11 @@ from app.core.money import validate_currency
 
 class ContactInput(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
-    job_title: Optional[str] = Field(None, max_length=255)
-    email: Optional[str] = None
-    phone: Optional[str] = Field(None, max_length=64)
+    job_title: str | None = Field(None, max_length=255)
+    email: str | None = None
+    phone: str | None = Field(None, max_length=64)
     is_primary: bool = False
-    notes: Optional[str] = None
+    notes: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -24,7 +24,7 @@ class ContactInput(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def clean_email(cls, value: Optional[str]) -> Optional[str]:
+    def clean_email(cls, value: str | None) -> str | None:
         if value is None:
             return None
         value = value.strip()
@@ -40,12 +40,12 @@ class ContactCreate(ContactInput):
 
 
 class ContactUpdate(BaseModel):
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    job_title: Optional[str] = None
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    is_primary: Optional[bool] = None
-    notes: Optional[str] = None
+    name: str | None = Field(None, min_length=1, max_length=255)
+    job_title: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    is_primary: bool | None = None
+    notes: str | None = None
 
 
 class ContactResponse(ContactInput):
@@ -63,14 +63,14 @@ class ClientBase(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=255)
     client_type: Literal["PERSON", "BUSINESS"] = "PERSON"
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    address: Optional[str] = None
-    country: Optional[str] = None
+    email: str | None = None
+    phone: str | None = None
+    address: str | None = None
+    country: str | None = None
     preferred_currency: str = "NGN"
     default_payment_terms_days: int = Field(14, ge=0, le=365)
-    tax_id: Optional[str] = None
-    notes: Optional[str] = None
+    tax_id: str | None = None
+    notes: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -93,7 +93,7 @@ class ClientBase(BaseModel):
 
     @field_validator("email")
     @classmethod
-    def clean_email(cls, value: Optional[str]) -> Optional[str]:
+    def clean_email(cls, value: str | None) -> str | None:
         if value is None:
             return None
         value = value.strip()
@@ -115,16 +115,16 @@ class ClientCreate(ClientBase):
 
 
 class ClientUpdate(BaseModel):
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    client_type: Optional[Literal["PERSON", "BUSINESS"]] = None
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    address: Optional[str] = None
-    country: Optional[str] = None
-    preferred_currency: Optional[str] = None
-    default_payment_terms_days: Optional[int] = Field(None, ge=0, le=365)
-    tax_id: Optional[str] = None
-    notes: Optional[str] = None
+    name: str | None = Field(None, min_length=1, max_length=255)
+    client_type: Literal["PERSON", "BUSINESS"] | None = None
+    email: str | None = None
+    phone: str | None = None
+    address: str | None = None
+    country: str | None = None
+    preferred_currency: str | None = None
+    default_payment_terms_days: int | None = Field(None, ge=0, le=365)
+    tax_id: str | None = None
+    notes: str | None = None
 
 
 class ClientInvoiceSummary(BaseModel):

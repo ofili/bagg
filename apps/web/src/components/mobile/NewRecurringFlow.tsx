@@ -348,7 +348,7 @@ export function NewRecurringFlow({ draft }: { draft: RecurringDraft }) {
                   value: 'auto_issue',
                   label: 'Automatic issuance',
                   description:
-                    'Automatically issues and emails invoices without waiting for approval.',
+                  'Automatically issues invoices on the scheduled date. You can review and send each invoice separately.',
                 },
               ]}
             />

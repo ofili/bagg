@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -14,7 +14,6 @@ from app.core.config import settings
 from app.domains.activation.service import record_product_event
 from app.domains.billing.catalog import (
     PLAN_PRICING,
-    CREDIT_PACK_PRICING,
 )
 from app.domains.billing.models import BillingCheckout
 from app.domains.billing.repository import BillingRepository
@@ -354,6 +353,8 @@ async def create_billing_checkout(
         if failed and failed.status != "succeeded":
             failed.status = "failed"
             failed.failure_reason = str(exc)[:1000]
+            if not failed.authorization_url:
+                failed.idempotency_key = None
             await db.commit()
 
         raise HTTPException(
@@ -425,9 +426,11 @@ async def apply_verified_checkout_payment(
             if metadata.get("billing_interval") != checkout.billing_interval:
                 raise ValueError("Subscription interval metadata mismatch.")
 
-        if checkout.purchase_type == "credit_pack":
-            if metadata.get("pack") != checkout.pack_code:
-                raise ValueError("Credit-pack metadata mismatch.")
+        if (
+            checkout.purchase_type == "credit_pack"
+            and metadata.get("pack") != checkout.pack_code
+        ):
+            raise ValueError("Credit-pack metadata mismatch.")
 
     if checkout.purchase_type == "credit_pack":
         if not checkout.credits or checkout.credits <= 0:
@@ -482,7 +485,7 @@ async def apply_verified_checkout_payment(
     checkout.provider_transaction_id = (
         str(data.get("id")) if data.get("id") is not None else None
     )
-    checkout.paid_at = datetime.now(timezone.utc)
+    checkout.paid_at = datetime.now(UTC)
 
     await record_product_event(
         db,

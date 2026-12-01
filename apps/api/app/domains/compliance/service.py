@@ -5,8 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
-
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.core.errors import BadRequestException
 from app.domains.auth.models import User
@@ -15,6 +14,7 @@ from app.domains.compliance.repository import ComplianceRepository
 from app.domains.invoices.models import Invoice
 from app.domains.payments.models import PaymentClaim
 from app.domains.security.service import SecurityPurpose, SecurityService
+
 
 class ComplianceService:
     """Orchestrates compliance operations and owns their transactions."""
@@ -177,7 +177,7 @@ class ComplianceService:
         )
 
         content = self._write_csv(rows).encode("utf-8-sig")
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         filename = f"bagg_export_{workspace_id}_{timestamp}.csv"
 
         return content, filename
@@ -203,7 +203,7 @@ class ComplianceService:
                 self._write_csv(self._claim_rows(claims)),
             )
 
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         filename = f"bagg_export_{workspace_id}_{timestamp}.zip"
 
         return buffer.getvalue(), filename
@@ -236,7 +236,7 @@ class ComplianceService:
             payload=deletion_payload,
         )
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         try:
             locked_user = await self.repo.get_user_for_update(user.id)
@@ -290,7 +290,7 @@ class ComplianceService:
 
             # The User row remains because immutable audit records and
             # retained business records may refer to its ID.
-            await self.repo.anonymise_user(
+            self.repo.anonymise_user(
                 user,
                 placeholder_email,
                 now,

@@ -1,20 +1,23 @@
+import uuid
+
 from sqlalchemy import (
-    Column,
-    CheckConstraint,
-    String,
-    Integer,
+    JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
+    Column,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
+    String,
     Text,
-    JSON,
+    UniqueConstraint,
+    text,
 )
-from sqlalchemy import text, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
-import uuid
+
 from app.core.database import Base
 
 

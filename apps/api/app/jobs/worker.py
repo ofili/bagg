@@ -4,18 +4,14 @@ import os
 import random
 import socket
 import uuid
-
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, or_, select, text
 
 import app.models  # noqa: F401  (registers every SQLAlchemy model)
-
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, engine
 from app.domains.auth.models import MagicLoginCode
-from app.domains.invoices.models import Invoice
-from app.domains.quotes.models import Quote
 from app.domains.billing.repository import BillingRepository
 from app.domains.billing.service import (
     CREDIT_REASON_SEND_DEDUCTION,
@@ -23,18 +19,20 @@ from app.domains.billing.service import (
     add_credits,
 )
 from app.domains.documents.delivery import DocumentDeliveryStatus
+from app.domains.invoices.models import Invoice
+from app.domains.quotes.models import Quote
 from app.domains.reminders.models import ReminderJob
 from app.domains.security.models import SecurityChallenge
+from app.integrations.email_delivery import (
+    DeliveryOutcome,
+    deliver_email,
+)
 from app.integrations.email_models import (
-    EmailOutbox,
     EmailDeliveryAttempt,
+    EmailOutbox,
 )
 from app.integrations.email_outbox import (
     decrypt_email_payload,
-)
-from app.integrations.email_delivery import (
-    deliver_email,
-    DeliveryOutcome,
 )
 
 logger = logging.getLogger("bagg-worker")
@@ -45,7 +43,7 @@ RETRY_DELAYS = [30, 120, 600, 1800]
 
 
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 async def claim_batch() -> list[str]:
@@ -55,42 +53,41 @@ async def claim_batch() -> list[str]:
 
     claimed_ids = []
 
-    async with AsyncSessionLocal() as db:
-        async with db.begin():
+    async with AsyncSessionLocal() as db, db.begin():
 
-            stmt = (
-                select(EmailOutbox)
-                .where(
-                    or_(
-                        and_(
-                            EmailOutbox.status == "pending",
-                            EmailOutbox.available_at <= now,
-                        ),
-                        and_(
-                            EmailOutbox.status == "processing",
-                            EmailOutbox.locked_at < lease_expiry,
-                        ),
-                    )
+        stmt = (
+            select(EmailOutbox)
+            .where(
+                or_(
+                    and_(
+                        EmailOutbox.status == "pending",
+                        EmailOutbox.available_at <= now,
+                    ),
+                    and_(
+                        EmailOutbox.status == "processing",
+                        EmailOutbox.locked_at < lease_expiry,
+                    ),
                 )
-                .order_by(
-                    EmailOutbox.available_at.asc(),
-                    EmailOutbox.created_at.asc(),
-                )
-                .limit(settings.EMAIL_WORKER_BATCH_SIZE)
-                .with_for_update(skip_locked=True)
             )
+            .order_by(
+                EmailOutbox.available_at.asc(),
+                EmailOutbox.created_at.asc(),
+            )
+            .limit(settings.EMAIL_WORKER_BATCH_SIZE)
+            .with_for_update(skip_locked=True)
+        )
 
-            result = await db.execute(stmt)
-            messages = result.scalars().all()
+        result = await db.execute(stmt)
+        messages = result.scalars().all()
 
-            for message in messages:
-                message.status = "processing"
-                message.locked_at = now
-                message.locked_by = WORKER_ID
-                message.attempts += 1
-                message.updated_at = now
+        for message in messages:
+            message.status = "processing"
+            message.locked_at = now
+            message.locked_by = WORKER_ID
+            message.attempts += 1
+            message.updated_at = now
 
-                claimed_ids.append(message.id)
+            claimed_ids.append(message.id)
 
     return claimed_ids
 
@@ -226,33 +223,32 @@ async def is_current_otp(
 
 
 async def mark_superseded(message_id: str):
-    async with AsyncSessionLocal() as db:
-        async with db.begin():
-            message = await db.get(
-                EmailOutbox,
-                message_id,
+    async with AsyncSessionLocal() as db, db.begin():
+        message = await db.get(
+            EmailOutbox,
+            message_id,
+            with_for_update=True,
+        )
+
+        if message is None:
+            return
+
+        message.status = "superseded"
+        message.encrypted_payload = None
+        message.locked_at = None
+        message.locked_by = None
+        message.updated_at = utcnow()
+
+        if message.message_type == "invoice_reminder":
+            reminder = await db.get(
+                ReminderJob,
+                message.aggregate_id,
                 with_for_update=True,
             )
 
-            if message is None:
-                return
-
-            message.status = "superseded"
-            message.encrypted_payload = None
-            message.locked_at = None
-            message.locked_by = None
-            message.updated_at = utcnow()
-
-            if message.message_type == "invoice_reminder":
-                reminder = await db.get(
-                    ReminderJob,
-                    message.aggregate_id,
-                    with_for_update=True,
-                )
-
-                if reminder is not None and reminder.status != "sent":
-                    reminder.status = "cancelled"
-                    reminder.updated_at = utcnow()
+            if reminder is not None and reminder.status != "sent":
+                reminder.status = "cancelled"
+                reminder.updated_at = utcnow()
 
 
 async def _reconcile_document_email(
@@ -388,109 +384,108 @@ async def record_result(
 ):
     now = utcnow()
 
-    async with AsyncSessionLocal() as db:
-        async with db.begin():
-            message = await db.get(
-                EmailOutbox,
-                message_id,
-                with_for_update=True,
+    async with AsyncSessionLocal() as db, db.begin():
+        message = await db.get(
+            EmailOutbox,
+            message_id,
+            with_for_update=True,
+        )
+
+        if message is None:
+            return
+
+        # A cancel/supersede may have won the race, or another worker may
+        # now own the message. Terminal states are immutable, so a late or
+        # duplicate provider result must not rewrite history.
+        if (
+            message.status != "processing"
+            or message.locked_by != WORKER_ID
+        ):
+            logger.debug(
+                "Ignoring stale email result",
+                extra={
+                    "message_id": message.id,
+                    "status": message.status,
+                },
+            )
+            return
+
+        message.last_provider = result.provider
+        message.locked_at = None
+        message.locked_by = None
+        message.updated_at = now
+
+        db.add(
+            EmailDeliveryAttempt(
+                outbox_id=message.id,
+                attempt_number=attempt_number,
+                provider=result.provider,
+                outcome=result.outcome.value,
+                error_code=result.error_code,
+            )
+        )
+
+        terminal_failure = False
+
+        if result.outcome == DeliveryOutcome.ACCEPTED:
+            message.status = "sent"
+            message.sent_at = now
+            message.encrypted_payload = None
+            message.last_error_code = None
+
+        elif result.outcome == DeliveryOutcome.PERMANENT:
+            message.status = "failed"
+            message.failed_at = now
+            message.encrypted_payload = None
+            message.last_error_code = result.error_code
+            terminal_failure = True
+
+        elif message.attempts >= settings.EMAIL_MAX_ATTEMPTS:
+            message.status = "failed"
+            message.failed_at = now
+            message.encrypted_payload = None
+            message.last_error_code = (
+                result.error_code or "maximum_attempts_exceeded"
+            )
+            terminal_failure = True
+
+        else:
+            message.status = "pending"
+            message.last_error_code = result.error_code
+
+            delay_index = min(
+                message.attempts - 1,
+                len(RETRY_DELAYS) - 1,
             )
 
-            if message is None:
-                return
+            base_delay = RETRY_DELAYS[delay_index]
+            jitter = random.uniform(0, base_delay * 0.2)
 
-            # A cancel/supersede may have won the race, or another worker may
-            # now own the message. Terminal states are immutable, so a late or
-            # duplicate provider result must not rewrite history.
-            if (
-                message.status != "processing"
-                or message.locked_by != WORKER_ID
-            ):
-                logger.debug(
-                    "Ignoring stale email result",
-                    extra={
-                        "message_id": message.id,
-                        "status": message.status,
-                    },
-                )
-                return
+            message.available_at = now + timedelta(seconds=base_delay + jitter)
 
-            message.last_provider = result.provider
-            message.locked_at = None
-            message.locked_by = None
-            message.updated_at = now
+        await _reconcile_document_email(
+            db,
+            message,
+            terminal_failure=terminal_failure,
+        )
+        await _reconcile_reminder_email(
+            db,
+            message,
+            terminal_failure=terminal_failure,
+            now=now,
+        )
 
-            db.add(
-                EmailDeliveryAttempt(
-                    outbox_id=message.id,
-                    attempt_number=attempt_number,
-                    provider=result.provider,
-                    outcome=result.outcome.value,
-                    error_code=result.error_code,
-                )
+        if message.status == "failed":
+            logger.error(
+                "Email delivery permanently failed",
+                extra={
+                    "message_id": message.id,
+                    "message_type": message.message_type,
+                    "provider": result.provider,
+                    "attempt": message.attempts,
+                    "error_code": result.error_code,
+                },
             )
-
-            terminal_failure = False
-
-            if result.outcome == DeliveryOutcome.ACCEPTED:
-                message.status = "sent"
-                message.sent_at = now
-                message.encrypted_payload = None
-                message.last_error_code = None
-
-            elif result.outcome == DeliveryOutcome.PERMANENT:
-                message.status = "failed"
-                message.failed_at = now
-                message.encrypted_payload = None
-                message.last_error_code = result.error_code
-                terminal_failure = True
-
-            elif message.attempts >= settings.EMAIL_MAX_ATTEMPTS:
-                message.status = "failed"
-                message.failed_at = now
-                message.encrypted_payload = None
-                message.last_error_code = (
-                    result.error_code or "maximum_attempts_exceeded"
-                )
-                terminal_failure = True
-
-            else:
-                message.status = "pending"
-                message.last_error_code = result.error_code
-
-                delay_index = min(
-                    message.attempts - 1,
-                    len(RETRY_DELAYS) - 1,
-                )
-
-                base_delay = RETRY_DELAYS[delay_index]
-                jitter = random.uniform(0, base_delay * 0.2)
-
-                message.available_at = now + timedelta(seconds=base_delay + jitter)
-
-            await _reconcile_document_email(
-                db,
-                message,
-                terminal_failure=terminal_failure,
-            )
-            await _reconcile_reminder_email(
-                db,
-                message,
-                terminal_failure=terminal_failure,
-                now=now,
-            )
-
-            if message.status == "failed":
-                logger.error(
-                    "Email delivery permanently failed",
-                    extra={
-                        "message_id": message.id,
-                        "message_type": message.message_type,
-                        "provider": result.provider,
-                        "attempt": message.attempts,
-                        "error_code": result.error_code,
-                    },
-                )
 
 
 async def process_message(message_id: str):
@@ -519,7 +514,7 @@ async def process_message(message_id: str):
                 message_type,
                 encrypted_payload,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             result = type(
                 "Result",
                 (),
@@ -563,56 +558,54 @@ async def process_message(message_id: str):
         if message_type in {"login_otp", "security_step_up"}:
             lock_connection = await acquire_delivery_lock(recipient)
 
-            async with AsyncSessionLocal() as db:
-                async with db.begin():
+            async with AsyncSessionLocal() as db, db.begin():
 
-                    current_message = await db.get(
-                        EmailOutbox,
-                        message_id,
-                        with_for_update=True,
-                    )
+                current_message = await db.get(
+                    EmailOutbox,
+                    message_id,
+                    with_for_update=True,
+                )
 
-                    if (
-                        current_message is None
-                        or current_message.status != "processing"
-                    ):
-                        return
+                if (
+                    current_message is None
+                    or current_message.status != "processing"
+                ):
+                    return
 
-                    valid = await is_current_otp(
-                        db,
-                        current_message,
-                        recipient,
-                    )
+                valid = await is_current_otp(
+                    db,
+                    current_message,
+                    recipient,
+                )
 
-                    if not valid:
-                        current_message.status = "superseded"
-                        current_message.encrypted_payload = None
-                        current_message.locked_at = None
-                        current_message.locked_by = None
-                        current_message.updated_at = utcnow()
-                        return
+                if not valid:
+                    current_message.status = "superseded"
+                    current_message.encrypted_payload = None
+                    current_message.locked_at = None
+                    current_message.locked_by = None
+                    current_message.updated_at = utcnow()
+                    return
 
         if selected_provider is None:
             selected_provider = "sendly" if settings.SENDLY_API_KEY else "smtp"
 
-            async with AsyncSessionLocal() as db:
-                async with db.begin():
-                    current_message = await db.get(
-                        EmailOutbox,
-                        message_id,
-                        with_for_update=True,
-                    )
+            async with AsyncSessionLocal() as db, db.begin():
+                current_message = await db.get(
+                    EmailOutbox,
+                    message_id,
+                    with_for_update=True,
+                )
 
-                    if (
-                        current_message is None
-                        or current_message.status != "processing"
-                    ):
-                        return
+                if (
+                    current_message is None
+                    or current_message.status != "processing"
+                ):
+                    return
 
-                    if current_message.provider is None:
-                        current_message.provider = selected_provider
-                    else:
-                        selected_provider = current_message.provider
+                if current_message.provider is None:
+                    current_message.provider = selected_provider
+                else:
+                    selected_provider = current_message.provider
 
         # Recheck that this message is still owned by this worker.
         # A payment or recall may have cancelled a queued reminder while

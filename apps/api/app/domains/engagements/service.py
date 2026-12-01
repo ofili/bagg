@@ -1,6 +1,6 @@
-from datetime import datetime, timedelta, timezone
-from typing import Optional, Any, List
-from sqlalchemy import select, func
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -155,7 +155,7 @@ def build_scope_change_approval_url(token: str) -> str:
 
 def map_scope_change_to_response(
     change_req: ScopeChangeRequest,
-    approval_token: Optional[str] = None,
+    approval_token: str | None = None,
     approval_email_queued: bool = False,
 ) -> ScopeChangeResponse:
     return ScopeChangeResponse(
@@ -201,7 +201,7 @@ async def create_scope_change_request(
         raise NotFoundException(f"Engagement '{engagement_id}' not found.")
 
     exp_repo = ExpenseRepository(db)
-    expense: Optional[Expense] = None
+    expense: Expense | None = None
     delta_minor = payload.delta_amount_minor
 
     if payload.expense_id:
@@ -226,7 +226,7 @@ async def create_scope_change_request(
     )
 
     token, token_hash = generate_share_token()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     change_req = ScopeChangeRequest(
         workspace_id=workspace.id,
@@ -299,7 +299,7 @@ async def regenerate_scope_change_approval_link(
 
     token, token_hash = generate_share_token()
     change_req.approval_token_hash = token_hash
-    change_req.approval_token_expires_at = datetime.now(timezone.utc) + timedelta(days=14)
+    change_req.approval_token_expires_at = datetime.now(UTC) + timedelta(days=14)
 
     email_queued = False
     if send_email:
@@ -337,10 +337,10 @@ async def accept_public_scope_change(
         raise NotFoundException("Scope change request not found or invalid link.")
 
     if change_req.approval_token_expires_at is not None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires_at = change_req.approval_token_expires_at
         if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
+            expires_at = expires_at.replace(tzinfo=UTC)
         if expires_at < now:
             raise BadRequestException("This scope change link has expired.")
 
@@ -365,7 +365,7 @@ async def accept_public_scope_change(
     engagement.effective_expense_cap_minor = current_effective + change_req.delta_amount_minor
 
     change_req.status = "accepted"
-    change_req.accepted_at = datetime.now(timezone.utc)
+    change_req.accepted_at = datetime.now(UTC)
     change_req.accepted_by_name = actor_name
 
     # Release linked expense if it was awaiting cap approval
@@ -410,7 +410,7 @@ async def decline_public_scope_change(
         raise BadRequestException("A reason is required when declining a scope change.")
 
     change_req.status = "declined"
-    change_req.declined_at = datetime.now(timezone.utc)
+    change_req.declined_at = datetime.now(UTC)
     change_req.decline_reason = reason
 
     if change_req.expense_id:

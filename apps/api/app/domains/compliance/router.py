@@ -13,7 +13,6 @@ from app.domains.compliance.schemas import (
     AccountDeletionResponse,
 )
 from app.domains.compliance.service import ComplianceService
-from app.domains.workspaces.dependencies import resolve_active_workspace
 
 router = APIRouter(prefix="/compliance", tags=["Compliance"])
 

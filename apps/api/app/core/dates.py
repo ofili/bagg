@@ -4,7 +4,7 @@ Business dates are evaluated in the workspace's configured IANA timezone,
 not the server's local timezone.
 """
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_WORKSPACE_TIMEZONE = "Africa/Lagos"
@@ -60,7 +60,7 @@ def business_today(
     normalized_timezone = validate_timezone_name(timezone_name)
     workspace_timezone = ZoneInfo(normalized_timezone)
 
-    instant = now if now is not None else datetime.now(timezone.utc)
+    instant = now if now is not None else datetime.now(UTC)
 
     if instant.tzinfo is None or instant.utcoffset() is None:
         raise ValueError("The supplied datetime must be timezone-aware.")

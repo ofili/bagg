@@ -1,4 +1,4 @@
-from typing import List
+
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +21,7 @@ from app.domains.workspaces.models import Workspace
 router = APIRouter(prefix="/engagements", tags=["engagements"])
 
 
-@router.get("", response_model=List[EngagementResponse])
+@router.get("", response_model=list[EngagementResponse])
 async def list_engagements(
     db: AsyncSession = Depends(get_db),
     workspace: Workspace = Depends(resolve_active_workspace),
@@ -59,7 +59,7 @@ async def get_engagement_margin(
     return await engagement_service.get_engagement_margin(db, workspace, engagement_id)
 
 
-@router.get("/{engagement_id}/scope-changes", response_model=List[ScopeChangeResponse])
+@router.get("/{engagement_id}/scope-changes", response_model=list[ScopeChangeResponse])
 async def list_scope_changes(
     engagement_id: str,
     db: AsyncSession = Depends(get_db),

@@ -1,53 +1,53 @@
 from __future__ import annotations
+
 from datetime import date
-from typing import Optional
 from urllib.parse import quote
-from fastapi import APIRouter, Depends, Query, status
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.pagination import PaginatedResponse
 from app.core.errors import BadRequestException
 from app.core.money import format_money
-from app.domains.workspaces.models import Workspace
-from app.domains.workspaces.dependencies import resolve_active_workspace
+from app.core.pagination import PaginatedResponse
+from app.core.public_access import enforce_public_access
 from app.domains.auth.dependencies import get_current_user_and_workspace
 from app.domains.documents.delivery import (
     deliver_issued_document,
     deliver_public_document,
 )
 from app.domains.receipts.models import Receipt
-from app.domains.receipts.repository import ReceiptRepository
-from app.domains.receipts.service import record_manual_payment
 from app.domains.receipts.queries import (
-    list_receipts,
-    get_receipt,
     get_public_receipt,
+    get_receipt,
     get_statement,
+    list_receipts,
 )
-from fastapi import Request, Response
-from app.core.public_access import enforce_public_access
+from app.domains.receipts.repository import ReceiptRepository
+from app.domains.receipts.reversal_service import (
+    create_reversal,
+    post_pending_reversal,
+)
 from app.domains.receipts.schemas import (
+    ClientStatementResponse,
+    PublicReceiptView,
     ReceiptCreate,
     ReceiptResponse,
-    PublicReceiptView,
-    ClientStatementResponse,
     ReceiptReversalCreate,
     ReceiptReversalPost,
     ReceiptReversalResponse,
     ReceiptReversalSummary,
 )
-from app.domains.receipts.reversal_service import (
-    create_reversal,
-    post_pending_reversal,
-)
+from app.domains.receipts.service import record_manual_payment
+from app.domains.workspaces.dependencies import resolve_active_workspace
+from app.domains.workspaces.models import Workspace
 
 router = APIRouter(prefix="/receipts", tags=["Receipts"])
 
 
 def generate_receipt_whatsapp_url(
-    phone: Optional[str],
+    phone: str | None,
     client_name: str,
     receipt_number: str,
     amount_formatted: str,
@@ -61,8 +61,8 @@ def generate_receipt_whatsapp_url(
 
 def map_receipt_to_response(
     rcp: Receipt,
-    client_name: Optional[str] = None,
-    client_phone: Optional[str] = None,
+    client_name: str | None = None,
+    client_phone: str | None = None,
     business_name: str = "Studio Bagg",
     base_url: str = settings.WEB_BASE_URL,
     invoice_number: str = "INV",
@@ -185,12 +185,12 @@ async def post_receipt_reversal_endpoint(
 async def list_receipts_endpoint(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
-    search: Optional[str] = None,
+    search: str | None = None,
     sort_by: str = "created_at",
     sort_order: str = "desc",
-    client_id: Optional[str] = None,
-    invoice_id: Optional[str] = None,
-    currency: Optional[str] = None,
+    client_id: str | None = None,
+    invoice_id: str | None = None,
+    currency: str | None = None,
     workspace: Workspace = Depends(resolve_active_workspace),
     db: AsyncSession = Depends(get_db),
 ):
@@ -344,9 +344,9 @@ async def get_public_receipt_pdf(
 @router.get("/statement/{client_id}", response_model=ClientStatementResponse)
 async def get_client_statement(
     client_id: str,
-    currency: Optional[str] = Query(None),
-    date_from: Optional[date] = Query(None),
-    date_to: Optional[date] = Query(None),
+    currency: str | None = Query(None),
+    date_from: date | None = Query(None),
+    date_to: date | None = Query(None),
     workspace: Workspace = Depends(resolve_active_workspace),
     db: AsyncSession = Depends(get_db),
 ):

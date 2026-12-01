@@ -1,25 +1,21 @@
 """Paystack billing-webhook application workflow with durable idempotency."""
 
 from __future__ import annotations
+
 import logging
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.billing.checkout_service import (
+    apply_verified_checkout_payment,
+)
 from app.domains.billing.models import WebhookEvent
 from app.domains.billing.repository import BillingRepository
-from app.domains.billing.catalog import PLAN_PRICING, CREDIT_PACK_PRICING
 from app.domains.billing.service import (
-    CREDIT_REASON_PACK_PURCHASE,
-    add_credits,
-    activate_subscription,
     apply_subscription_renewal,
     handle_failed_payment,
 )
-from app.domains.billing.checkout_service import (
-    _paystack_plan_code,
-    apply_verified_checkout_payment,
-)
-from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -169,11 +165,14 @@ async def process_paystack_billing_event(
                         "A different Paystack subscription is already linked."
                     )
             else:
-                if candidate.processor_plan_code and provider_plan_code:
-                    if candidate.processor_plan_code != provider_plan_code:
-                        raise ValueError(
-                            "Paystack plan does not match the stored provider plan."
-                        )
+                if (
+                    candidate.processor_plan_code
+                    and provider_plan_code
+                    and candidate.processor_plan_code != provider_plan_code
+                ):
+                    raise ValueError(
+                        "Paystack plan does not match the stored provider plan."
+                    )
 
                 candidate.processor_subscription_code = str(subscription_code)
 

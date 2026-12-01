@@ -1,9 +1,8 @@
-import secrets
 import hashlib
-from typing import Tuple
+import secrets
 
 
-def generate_share_token() -> Tuple[str, str]:
+def generate_share_token() -> tuple[str, str]:
     """
     Generates a secure, unguessable share token and its SHA256 hash.
     The raw token is returned to the user in the share link (e.g. /i/<token>).

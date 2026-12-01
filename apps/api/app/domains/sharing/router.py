@@ -1,5 +1,4 @@
 """HTTP adapters for public invoice sharing."""
-from typing import List
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -109,7 +108,7 @@ async def post_comment(
 
 @router.get(
     "/{token}/comments",
-    response_model=List[CommentResponse],
+    response_model=list[CommentResponse],
 )
 async def list_comments(
     token: str,

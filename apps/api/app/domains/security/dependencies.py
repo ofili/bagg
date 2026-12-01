@@ -1,6 +1,6 @@
 from fastapi import Depends, HTTPException, status
 
-from app.domains.auth.router import get_current_user_and_workspace
+from app.domains.auth.dependencies import get_current_user_and_workspace
 
 
 async def require_authenticated_user(

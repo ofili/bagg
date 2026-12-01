@@ -48,7 +48,7 @@ async def _engagement(client: AsyncClient) -> str:
             "items": [{"description": "Shoot", "quantity": 1, "unit_price_minor": 100_000_00}],
             "has_expense_policy": True,
             "expense_policy": {
-                "reimbursable_categories": [],
+                "reimbursable_categories": ["travel"],
                 "per_expense_threshold_minor": 5_000_00,
                 "total_expense_cap_minor": 10_000_00,
                 "client_approval_required": True,
@@ -75,6 +75,7 @@ async def _expense(client: AsyncClient, engagement_id: str, amount_minor: int):
             "engagement_id": engagement_id,
             "amount_minor": amount_minor,
             "currency": "NGN",
+            "category": "travel",
             "description": "Test expense",
             "billable": True,
         },

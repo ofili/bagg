@@ -4,9 +4,10 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
+from app.domains.audit.models import AuditEvent
 from app.main import app
 from tests.helpers import login_code_for
-from app.domains.audit.models import AuditEvent
+
 
 async def verify_step_up(
     client: AsyncClient,

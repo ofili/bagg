@@ -3,9 +3,7 @@ import hmac
 import json
 import secrets
 import uuid
-
-from datetime import datetime, timedelta, timezone
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -14,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.domains.auth.models import User, UserSession
 from app.domains.security.email_change_models import (
-    EmailChangeRequest,
     EmailChangeAuditEvent,
+    EmailChangeRequest,
 )
 from app.domains.security.email_delivery import enqueue_security_email
 
@@ -37,7 +35,7 @@ class EmailChangeService:
 
     @staticmethod
     def _now() -> datetime:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
 
     @staticmethod
     def _id(prefix: str) -> str:
@@ -68,14 +66,14 @@ class EmailChangeService:
     async def _audit(
         self,
         *,
-        user_id: Optional[str],
-        request_id: Optional[str],
+        user_id: str | None,
+        request_id: str | None,
         event_type: str,
-        old_email: Optional[str] = None,
-        new_email: Optional[str] = None,
-        ip_address: Optional[str] = None,
-        user_agent: Optional[str] = None,
-        metadata: Optional[dict] = None,
+        old_email: str | None = None,
+        new_email: str | None = None,
+        ip_address: str | None = None,
+        user_agent: str | None = None,
+        metadata: dict | None = None,
     ) -> None:
         event = EmailChangeAuditEvent(
             id=self._id("eca_"),
@@ -131,7 +129,7 @@ class EmailChangeService:
 
     @staticmethod
     def _assert_pending(change: EmailChangeRequest) -> None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         if change.completed_at is not None:
             raise EmailChangeError("This request has already been completed.")
@@ -157,8 +155,8 @@ class EmailChangeService:
         *,
         user_id: str,
         proposed_email: str,
-        ip_address: Optional[str],
-        user_agent: Optional[str],
+        ip_address: str | None,
+        user_agent: str | None,
     ) -> EmailChangeRequest:
         proposed_email = self._normalize_email(proposed_email)
         now = self._now()
@@ -260,8 +258,8 @@ class EmailChangeService:
         user_id: str,
         request_id: str,
         code: str,
-        ip_address: Optional[str],
-        user_agent: Optional[str],
+        ip_address: str | None,
+        user_agent: str | None,
     ) -> bool:
         now = self._now()
 
@@ -359,8 +357,8 @@ class EmailChangeService:
         user_id: str,
         request_id: str,
         code: str,
-        ip_address: Optional[str],
-        user_agent: Optional[str],
+        ip_address: str | None,
+        user_agent: str | None,
     ) -> bool:
         now = self._now()
 
@@ -439,8 +437,8 @@ class EmailChangeService:
         *,
         user_id: str,
         request_id: str,
-        ip_address: Optional[str],
-        user_agent: Optional[str],
+        ip_address: str | None,
+        user_agent: str | None,
     ) -> None:
         now = self._now()
 
@@ -522,8 +520,8 @@ class EmailChangeService:
         *,
         user_id: str,
         request_id: str,
-        ip_address: Optional[str],
-        user_agent: Optional[str],
+        ip_address: str | None,
+        user_agent: str | None,
     ) -> None:
         try:
             change = await self._get_locked_request(

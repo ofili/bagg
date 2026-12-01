@@ -1,9 +1,10 @@
 """Static architecture and financial-invariant regression tests."""
 
 from __future__ import annotations
+
 import ast
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -173,7 +174,8 @@ class FinancialBoundaryTests(unittest.TestCase):
 
     def test_manual_payment_cannot_be_confirmed_against_draft_invoice(self):
         source = self.source("app/domains/receipts/service.py")
-        self.assertIn('invoice.status == "draft" and not late_payment', source)
+        self.assertIn("if pay.late:\n        return", source)
+        self.assertIn('if invoice.status == "draft":', source)
         self.assertIn("A draft invoice cannot receive a confirmed payment", source)
 
 

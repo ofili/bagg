@@ -1,16 +1,16 @@
 """Persistence operations for payment profiles, attempts and claims."""
 
 from __future__ import annotations
-from sqlalchemy import and_, select, update
+
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
-from app.domains.payments.models import (
-    PaymentProfile,
-    InvoicePaymentAttempt,
-    PaymentClaim,
-)
 from app.domains.invoices.models import Invoice
+from app.domains.payments.models import (
+    InvoicePaymentAttempt,
+    PaymentProfile,
+)
 from app.domains.workspaces.models import Workspace
 
 

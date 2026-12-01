@@ -1,20 +1,13 @@
 import ipaddress
 from functools import lru_cache
-from typing import Union
 
 from fastapi import Request
 
 from app.core.config import settings
 
-IPAddress = Union[
-    ipaddress.IPv4Address,
-    ipaddress.IPv6Address,
-]
+IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
-IPNetwork = Union[
-    ipaddress.IPv4Network,
-    ipaddress.IPv6Network,
-]
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
 @lru_cache(maxsize=1)

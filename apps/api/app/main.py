@@ -2,55 +2,46 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import app.models
-
 from app.core.config import settings
 from app.core.middleware import (
     RequestTracingMiddleware,
     SecurityHeadersMiddleware,
 )
 from app.core.money import CURRENCY_SPECS
-
 from app.domains.activation.router import (
     activation_router,
     analytics_router,
 )
-
 from app.domains.auth.router import router as auth_router
-from app.domains.workspaces.router import router as workspaces_router
-from app.domains.onboarding.router import router as onboarding_router
-
-from app.domains.clients.router import router as clients_router
-from app.domains.documents.router import router as documents_router
-from app.domains.control_plane.router import router as control_plane_router
-from app.domains.entitlements.router import router as entitlements_router
-from app.domains.invoices.router import router as invoices_router
-from app.domains.payments.router import router as payments_router
-from app.domains.sharing.router import router as sharing_router
-from app.domains.reminders.router import router as reminders_router
 from app.domains.billing.router import router as billing_router
-from app.domains.webhooks.router import router as webhooks_router
-
-from app.domains.webhooks.invoice_payments import (
-    router as invoice_payment_webhooks_router,
-)
-
+from app.domains.clients.router import router as clients_router
 from app.domains.compliance.router import router as compliance_router
-from app.domains.quotes.router import router as quotes_router
+from app.domains.control_plane.router import router as control_plane_router
+from app.domains.documents.router import router as documents_router
 from app.domains.engagements.router import router as engagements_router
+from app.domains.entitlements.router import router as entitlements_router
 from app.domains.expenses.router import router as expenses_router
-from app.domains.receipts.router import router as receipts_router
+from app.domains.invoices.router import router as invoices_router
 from app.domains.notifications.router import router as notifications_router
-from app.domains.security.router import router as security_router
-
-from app.domains.security.email_change_router import (
-    router as email_change_router,
-)
-
-from app.domains.users.router import router as users_router
-
+from app.domains.onboarding.router import router as onboarding_router
+from app.domains.payments.router import router as payments_router
+from app.domains.quotes.router import router as quotes_router
+from app.domains.receipts.router import router as receipts_router
 from app.domains.recurring_invoices.router import (
     router as recurring_invoices_router,
 )
+from app.domains.reminders.router import router as reminders_router
+from app.domains.security.email_change_router import (
+    router as email_change_router,
+)
+from app.domains.security.router import router as security_router
+from app.domains.sharing.router import router as sharing_router
+from app.domains.users.router import router as users_router
+from app.domains.webhooks.invoice_payments import (
+    router as invoice_payment_webhooks_router,
+)
+from app.domains.webhooks.router import router as webhooks_router
+from app.domains.workspaces.router import router as workspaces_router
 
 app = FastAPI(
     title="Bagg API",

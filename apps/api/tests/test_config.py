@@ -7,7 +7,6 @@ from app.core.config import (
     Settings,
 )
 
-
 OTP_HASH_SECRET = ("independent-otp-secret-with-at-least-32-chars",)
 INTERNAL_JOB_TOKEN = ("test-internal-job-token",)
 EMAIL_ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="

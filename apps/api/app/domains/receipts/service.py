@@ -6,33 +6,33 @@ are committed by the caller in one DB transaction.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import logging
-from datetime import date, datetime, timezone
-from typing import NamedTuple, Optional
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import NamedTuple
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import BadRequestException
 from app.core.dates import business_today
+from app.core.errors import BadRequestException
 from app.core.money import format_money
 from app.core.security import generate_share_token
-from app.domains.sharing.secrets import store_share_token
 from app.domains.activation.service import record_payment_confirmed
 from app.domains.audit.service import record_audit_event
 from app.domains.documents.builders.receipts import build_receipt_document
 from app.domains.documents.generation import enqueue_document_generation
-from app.domains.workspaces.models import Workspace
 from app.domains.invoices.models import Invoice
-from app.domains.receipts.models import Receipt
-from app.domains.receipts.repository import ReceiptRepository
-from app.domains.reminders.service import cancel_invoice_reminders
 from app.domains.lifecycle.service import (
     invoice_balance_minor,
     invoice_target_payable,
     record_status_event,
     transition_document,
 )
+from app.domains.receipts.models import Receipt
+from app.domains.receipts.repository import ReceiptRepository
+from app.domains.reminders.service import cancel_invoice_reminders
+from app.domains.sharing.secrets import store_share_token
+from app.domains.workspaces.models import Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -64,15 +64,15 @@ class _Payment:
 
     amount_minor: int
     method: str
-    reference: Optional[str]
-    payer_name: Optional[str]
-    payment_date: Optional[date]
-    claim_id: Optional[str]
-    notes: Optional[str]
+    reference: str | None
+    payer_name: str | None
+    payment_date: date | None
+    claim_id: str | None
+    notes: str | None
     source: str
-    confirmed_by_user_id: Optional[str]
-    provider: Optional[str]
-    provider_reference: Optional[str]
+    confirmed_by_user_id: str | None
+    provider: str | None
+    provider_reference: str | None
     late: bool
 
 
@@ -93,15 +93,15 @@ async def confirm_payment(
     invoice: Invoice,
     amount_paid_minor: int,
     payment_method: str = "bank_transfer",
-    reference: Optional[str] = None,
-    payer_name: Optional[str] = None,
-    payment_date: Optional[date] = None,
-    payment_claim_id: Optional[str] = None,
-    notes: Optional[str] = None,
+    reference: str | None = None,
+    payer_name: str | None = None,
+    payment_date: date | None = None,
+    payment_claim_id: str | None = None,
+    notes: str | None = None,
     confirmation_source: str = "issuer_manual",
-    confirmed_by_user_id: Optional[str] = None,
-    provider: Optional[str] = None,
-    provider_reference: Optional[str] = None,
+    confirmed_by_user_id: str | None = None,
+    provider: str | None = None,
+    provider_reference: str | None = None,
     late_payment: bool = False,
 ) -> Receipt:
     pay = _Payment(
@@ -131,7 +131,7 @@ async def confirm_payment(
     balance_before = _outstanding_balance(invoice, pay)
     old_status = invoice.status
     old_amount_paid_minor = int(invoice.amount_paid_minor or 0)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     sequence, receipt_number = _allocate_receipt_number(workspace)
     new_status = _apply_payment_to_invoice(invoice, pay, now)
@@ -281,7 +281,7 @@ async def _find_duplicate_receipt(
     workspace: Workspace,
     invoice: Invoice,
     pay: _Payment,
-) -> Optional[Receipt]:
+) -> Receipt | None:
     """Idempotency: a repeated provider reference returns the original receipt."""
     if not pay.provider_reference:
         return None

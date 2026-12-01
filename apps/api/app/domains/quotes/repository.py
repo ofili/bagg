@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import and_, asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +15,7 @@ from app.domains.workspaces.models import Workspace
 
 
 class QuoteRepository:
-    SORT_COLUMNS = {
+    SORT_COLUMNS: ClassVar[dict[str, Any]] = {
         "sequence_number": Quote.sequence_number,
         "issue_date": Quote.issue_date,
         "expires_at": Quote.expires_at,

@@ -1,4 +1,5 @@
-from typing import AbstractSet, Any
+from collections.abc import Set as AbstractSet
+from typing import Any
 
 from app.core.money import calculate_tax_minor
 
@@ -16,7 +17,7 @@ DEPOSIT_FIELDS = frozenset(
 
 def _validate_net_payable(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError("net_payable_minor must be an integer.")
+        raise ValueError("net_payable_minor must be an integer.")  # noqa: TRY004
 
     if value < 0:
         raise ValueError("net_payable_minor cannot be negative.")
@@ -26,7 +27,7 @@ def _validate_net_payable(value: Any) -> int:
 
 def _validate_deposit_amount(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError("deposit_amount_minor must be an integer.")
+        raise ValueError("deposit_amount_minor must be an integer.")  # noqa: TRY004
 
     if value < 0:
         raise ValueError("deposit_amount_minor cannot be negative.")

@@ -150,7 +150,7 @@ async def test_workspace_dimension_filters_account_cohort(db_session):
     ng_user = await create_user(db_session)
     gb_user = await create_user(db_session)
 
-    ng_workspace = await create_workspace(
+    await create_workspace(
         db_session,
         ng_user,
         country="NG",

@@ -97,7 +97,7 @@ def _send_via_smtp(
             "smtp_transport_ambiguous",
         )
 
-    except Exception:
+    except Exception:  # noqa: BLE001
         return DeliveryResult(
             DeliveryOutcome.AMBIGUOUS,
             provider,
@@ -156,7 +156,7 @@ async def _send_via_sendly(
             "sendly_transport_ambiguous",
         )
 
-    except Exception:
+    except Exception:  # noqa: BLE001
         return DeliveryResult(
             DeliveryOutcome.AMBIGUOUS,
             provider,

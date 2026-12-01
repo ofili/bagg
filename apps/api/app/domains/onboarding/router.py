@@ -10,7 +10,6 @@ from app.domains.onboarding.service import OnboardingService
 from app.domains.workspaces.dependencies import resolve_active_workspace
 from app.domains.workspaces.models import Workspace
 
-
 router = APIRouter(
     prefix="/onboarding",
     tags=["Onboarding"],

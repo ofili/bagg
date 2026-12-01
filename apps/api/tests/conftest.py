@@ -32,9 +32,9 @@ def _clear_rate_limits() -> None:
                 client.delete(*keys)
         finally:
             client.close()
-    except Exception:
+    except redis_lib.RedisError:
         # Redis is optional locally; the in-memory fallback was cleared above.
-        pass
+        return
 
 
 @pytest.fixture(autouse=True)

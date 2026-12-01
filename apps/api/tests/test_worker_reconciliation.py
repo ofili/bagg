@@ -1,7 +1,7 @@
 """Email worker reconciliation and late-result guards."""
 
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -21,7 +21,15 @@ async def _auth(client: AsyncClient, monkeypatch) -> None:
     email = f"worker-{uuid.uuid4().hex[:8]}@example.com"
     await client.post("/auth/magic-link", json={"email": email})
     code = login_code_for(email)
-    res = await client.post("/auth/verify", json={"email": email, "code": code})
+    res = await client.post(
+        "/auth/verify",
+        json={
+            "email": email,
+            "code": code,
+            "intent": "signup",
+            "full_name": "Worker Reconciliation Test",
+        },
+    )
     assert res.status_code == 200, res.text
     client.cookies.set("bagg_session", res.cookies["bagg_session"])
 
@@ -92,7 +100,7 @@ async def _claim(message_id: str) -> None:
         assert message is not None
         message.status = "processing"
         message.locked_by = WORKER_ID
-        message.locked_at = datetime.now(timezone.utc)
+        message.locked_at = datetime.now(UTC)
         message.attempts = 1
         await session.commit()
 
@@ -284,7 +292,7 @@ async def test_reminder_worker_outcomes_reconcile(monkeypatch):
         assert len(jobs) == 4
         target_jobs = jobs[:3]
 
-        past_due = datetime.now(timezone.utc) - timedelta(days=3650)
+        past_due = datetime(1990, 1, 1, tzinfo=UTC)
         async with AsyncSessionLocal() as session:
             await session.execute(
                 update(ReminderJob)

@@ -1,8 +1,8 @@
 import pytest
 
 from app.integrations.email_outbox import (
-    encrypt_email_payload,
     decrypt_email_payload,
+    encrypt_email_payload,
 )
 
 

@@ -1,20 +1,22 @@
 """Workspace-scoped persistence operations for receipts and statements."""
 
 from __future__ import annotations
-from datetime import date, timedelta, timezone
-from datetime import datetime
+
+from datetime import UTC, date, datetime, timedelta
+from typing import Any, ClassVar
+
 from sqlalchemy import and_, asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import hash_token
-from app.domains.receipts.models import Receipt, ReceiptReversal
-from app.domains.invoices.models import Invoice
 from app.domains.clients.models import Client
+from app.domains.invoices.models import Invoice
+from app.domains.receipts.models import Receipt, ReceiptReversal
 from app.domains.workspaces.models import Workspace
 
 
 class ReceiptRepository:
-    SORT_COLUMNS = {
+    SORT_COLUMNS: ClassVar[dict[str, Any]] = {
         "created_at": Receipt.created_at,
         "amount_minor": Receipt.amount_paid_minor,
         "receipt_number": Receipt.receipt_number,
@@ -71,11 +73,6 @@ class ReceiptRepository:
                     Client.name.ilike(term),
                 )
             )
-        joins = (
-            select(Receipt)
-            .join(Client, Receipt.client_id == Client.id, isouter=True)
-            .join(Invoice, Receipt.invoice_id == Invoice.id)
-        )
         count = (
             select(func.count(Receipt.id))
             .join(Client, Receipt.client_id == Client.id, isouter=True)
@@ -213,7 +210,7 @@ class ReceiptRepository:
                 < datetime.combine(
                     date_to + timedelta(days=1),
                     datetime.min.time(),
-                    tzinfo=timezone.utc,
+                    tzinfo=UTC,
                 )
             )
 

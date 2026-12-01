@@ -3,10 +3,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.domains.documents.builders.receipts import build_receipt_document
-from app.domains.documents.renderers.html import render_receipt_document_html
 from app.domains.documents.builders.quotes import build_quote_document
-from app.domains.documents.renderers.html import render_quote_document_html
+from app.domains.documents.builders.receipts import build_receipt_document
+from app.domains.documents.renderers.html import (
+    render_quote_document_html,
+    render_receipt_document_html,
+)
+
 
 def make_receipt(**overrides):
     values = {

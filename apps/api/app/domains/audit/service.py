@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,7 +52,7 @@ def _validate_json_object(
         return None
 
     if not isinstance(value, dict):
-        raise ValueError(f"{field} must be a dictionary")
+        raise ValueError(f"{field} must be a dictionary")  # noqa: TRY004
 
     try:
         # Validate serializability and reject NaN/Infinity.
@@ -146,7 +146,7 @@ async def record_audit_event(
             max_length=120,
         )
 
-    timestamp = occurred_at or datetime.now(timezone.utc)
+    timestamp = occurred_at or datetime.now(UTC)
 
     if timestamp.tzinfo is None or timestamp.utcoffset() is None:
         raise ValueError("occurred_at must be timezone-aware")

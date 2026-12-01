@@ -1,6 +1,8 @@
 import uuid
+
 import pytest
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
+
 from app.main import app
 from tests.helpers import login_code_for
 
@@ -11,9 +13,17 @@ async def test_clients_lifecycle():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # Step 0: Auth - login with unique email
         test_email = f"agency-{uuid.uuid4().hex[:6]}@lagos.design"
-        req_res = await client.post("/auth/magic-link", json={"email": test_email})
+        await client.post("/auth/magic-link", json={"email": test_email})
         code = login_code_for(test_email)
-        verify_res = await client.post("/auth/verify", json={"email": test_email, "code": code})
+        verify_res = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code,
+                "intent": "signup",
+                "full_name": "Clients Test",
+            },
+        )
         client.cookies.set("bagg_session", verify_res.cookies["bagg_session"])
 
         # 1. Create client with full details (US-CLI-01)

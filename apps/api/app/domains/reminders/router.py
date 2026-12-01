@@ -19,7 +19,6 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.money import format_money
 from app.domains.auth.dependencies import require_auth
-from app.domains.invoices.models import Invoice
 from app.domains.lifecycle.service import invoice_balance_minor
 from app.domains.reminders.schemas import (
     ReminderJobResponse,
@@ -32,7 +31,6 @@ from app.domains.reminders.service import (
     list_invoice_reminders,
     process_due_reminders,
 )
-from app.domains.workspaces.dependencies import resolve_active_workspace
 
 router = APIRouter(prefix="/reminders", tags=["Reminders"])
 
@@ -216,12 +214,20 @@ async def generate_whatsapp_nudge(
     )
     is_overdue = days_overdue > 0
 
-    base_url = settings.WEB_BASE_URL.rstrip("/")
-    share_url = (
-        f"{base_url}/i/{invoice.share_token}"
-        if invoice.share_token
-        else ""
+    from app.domains.sharing.secrets import resolve_share_token
+
+    share_token = (
+        await resolve_share_token(
+            db,
+            document_type="invoice",
+            document_id=invoice.id,
+            expected_hash=invoice.share_token_hash,
+        )
+        or invoice.share_token
     )
+
+    base_url = settings.WEB_BASE_URL.rstrip("/")
+    share_url = f"{base_url}/i/{share_token}" if share_token else ""
 
     if not share_url:
         raise HTTPException(

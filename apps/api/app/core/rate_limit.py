@@ -117,7 +117,7 @@ async def enforce_rate_limit(
                 ttl = max(0, int(result[1]))
             finally:
                 await redis.aclose()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.error(
                 "Rate-limit store unavailable in production: %s",
                 type(exc).__name__,

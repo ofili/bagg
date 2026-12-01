@@ -21,14 +21,16 @@ async def authenticate(client: AsyncClient) -> dict:
         json={
             "email": email,
             "code": login_code_for(email),
+            "intent": "signup",
+            "full_name": "Bagg Activation Test User",
         },
     )
-    assert verify_response.status_code == 200
+    assert verify_response.status_code == 200, verify_response.text
 
-    client.cookies.set(
-        "bagg_session",
-        verify_response.cookies["bagg_session"],
-    )
+    session_token = verify_response.cookies.get("bagg_session")
+    assert session_token, "Successful signup did not return a session cookie"
+
+    client.cookies.set("bagg_session", session_token)
 
     return verify_response.json()
 

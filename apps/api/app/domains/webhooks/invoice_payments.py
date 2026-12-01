@@ -1,31 +1,30 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.domains.webhooks.security import verify_paystack_signature
 from app.domains.webhooks.invoice_payment_service import (
     process_invoice_payment_event,
 )
+from app.domains.webhooks.security import verify_paystack_signature
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/webhooks", tags=["Webhooks"])
 
 
-def _webhook_secret() -> Optional[str]:
+def _webhook_secret() -> str | None:
     return settings.PAYSTACK_INVOICE_WEBHOOK_SECRET or settings.PAYSTACK_SECRET_KEY
 
 
 @router.post("/paystack/invoice-payments", status_code=status.HTTP_200_OK)
 async def paystack_invoice_payment_webhook(
     request: Request,
-    x_paystack_signature: Optional[str] = Header(None),
+    x_paystack_signature: str | None = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
     raw = await request.body()

@@ -26,6 +26,8 @@ async def authenticate_test_user(client: AsyncClient) -> dict:
         json={
             "email": email,
             "code": code,
+            "intent": "signup",
+            "full_name": "Bagg Onboarding Test User",
         },
     )
 
@@ -80,6 +82,8 @@ async def test_magic_link_onboarding_lifecycle():
             json={
                 "email": test_email,
                 "code": code,
+                "intent": "signup",
+                "full_name": "Bagg Onboarding Test User",
             },
         )
 
@@ -172,6 +176,8 @@ async def test_new_magic_code_invalidates_previous_code():
             json={
                 "email": test_email,
                 "code": first_code,
+                "intent": "signup",
+                "full_name": "Bagg Onboarding Test User",
             },
         )
 
@@ -182,6 +188,8 @@ async def test_new_magic_code_invalidates_previous_code():
             json={
                 "email": test_email,
                 "code": second_code,
+                "intent": "signup",
+                "full_name": "Bagg Onboarding Test User",
             },
         )
 
@@ -377,6 +385,10 @@ async def test_legacy_workspace_completion_updates_onboarding_progress():
 
         await authenticate_test_user(client)
 
+        workspace_before = await client.get("/workspaces/current")
+        assert workspace_before.status_code == 200
+        original_timezone = workspace_before.json()["timezone"]
+
         legacy_res = await client.post(
             "/workspaces/current/complete-onboarding",
             json={
@@ -388,6 +400,7 @@ async def test_legacy_workspace_completion_updates_onboarding_progress():
         )
 
         assert legacy_res.status_code == 200
+        assert legacy_res.json()["timezone"] == original_timezone
 
         assert legacy_res.json()["onboarding_completed"] is True
 

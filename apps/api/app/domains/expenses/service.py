@@ -1,13 +1,13 @@
-from datetime import datetime, date, timedelta, timezone
-from typing import Optional, List, Tuple
-from sqlalchemy import select, func
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.dates import business_today
 from app.core.deposits import resolve_deposit_configuration
-from app.core.errors import NotFoundException, BadRequestException
-from app.core.money import calculate_tax_minor, format_money
+from app.core.errors import BadRequestException, NotFoundException
+from app.core.money import format_money
 from app.core.security import generate_share_token
 from app.domains.clients.models import Client
 from app.domains.email.service import enqueue_expense_approval_link
@@ -35,7 +35,7 @@ def evaluate_expense_policy(
     amount_minor: int,
     current_billable_total_minor: int,
     engagement: Engagement,
-) -> Tuple[str, str]:
+) -> tuple[str, str]:
     """Evaluate an expense against the engagement's accepted expense policy.
 
     Returns:
@@ -81,7 +81,7 @@ def apply_pass_through_expenses_to_invoice(
     No-deposit configuration remains unset.
     """
     if isinstance(total_added_minor, bool) or not isinstance(total_added_minor, int):
-        raise ValueError("total_added_minor must be an integer.")
+        raise ValueError("total_added_minor must be an integer.")  # noqa: TRY004
 
     if total_added_minor < 0:
         raise ValueError("total_added_minor cannot be negative.")
@@ -115,7 +115,7 @@ def apply_pass_through_expenses_to_invoice(
 
 
 def validate_billable_expense_category(
-    category: Optional[str],
+    category: str | None,
     engagement: Engagement,
 ) -> None:
     """Ensure billable expenses use a category allowed by the accepted policy.
@@ -154,7 +154,7 @@ async def record_expense(
     db: AsyncSession,
     workspace: Workspace,
     payload: ExpenseCreate,
-) -> Tuple[Expense, Optional[str], bool]:
+) -> tuple[Expense, str | None, bool]:
     """Record a new expense against an engagement (FR-081, AC-015, AC-016).
 
     Returns the expense, the raw approval token when client approval is
@@ -190,7 +190,7 @@ async def record_expense(
             workspace.id,
             engagement.id,
         )
-        evaluation, approval_status = evaluate_expense_policy(
+        _evaluation, approval_status = evaluate_expense_policy(
             payload.amount_minor,
             current_total,
             engagement,
@@ -198,10 +198,10 @@ async def record_expense(
     else:
         # Non-billable expenses are recorded for margin and never require
         # client approval. They are not subject to reimbursable categories.
-        evaluation, approval_status = "in_policy", "not_required"
+        approval_status = "not_required"
 
     token, token_hash = generate_share_token()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     expense = Expense(
         workspace_id=workspace.id,
@@ -265,7 +265,7 @@ async def update_expense(
     workspace: Workspace,
     expense_id: str,
     payload: ExpenseUpdate,
-) -> Tuple[Expense, Optional[str]]:
+) -> tuple[Expense, str | None]:
     """Updates an expense. Re-evaluates policy and invalidates prior approvals if amount/billable changes (AC-018).
 
     Returns the expense and a newly generated raw approval token when the
@@ -315,7 +315,7 @@ async def update_expense(
     if payload.retainer_period is not None:
         expense.retainer_period = payload.retainer_period
 
-    approval_token: Optional[str] = None
+    approval_token: str | None = None
 
     if amount_changed or billable_changed:
         new_amount = payload.amount_minor if payload.amount_minor is not None else expense.amount_minor
@@ -337,7 +337,7 @@ async def update_expense(
             _, approval_status = evaluate_expense_policy(new_amount, current_total, engagement)
             expense.approval_status = approval_status
             if approval_status == "pending_approval":
-                now = datetime.now(timezone.utc)
+                now = datetime.now(UTC)
                 approval_token, token_hash = generate_share_token()
                 expense.approval_token_hash = token_hash
                 expense.approval_requested_at = now
@@ -361,7 +361,7 @@ async def regenerate_expense_approval_link(
     expense_id: str,
     *,
     send_email: bool = False,
-) -> Tuple[Expense, str, bool]:
+) -> tuple[Expense, str, bool]:
     """Rotate an expense approval link and return the new raw token once.
 
     Only a billable expense that is still awaiting client approval can have a
@@ -378,7 +378,7 @@ async def regenerate_expense_approval_link(
         )
 
     token, token_hash = generate_share_token()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expense.approval_token_hash = token_hash
     expense.approval_requested_at = now
     expense.approval_token_expires_at = now + timedelta(days=14)
@@ -409,7 +409,7 @@ async def list_expenses(
     db: AsyncSession,
     workspace: Workspace,
     engagement_id: str,
-) -> List[Expense]:
+) -> list[Expense]:
     """Lists all expenses for an engagement (for provider view)."""
     repo = ExpenseRepository(db)
     return await repo.list_by_engagement(workspace.id, engagement_id, include_non_billable=True)
@@ -417,7 +417,7 @@ async def list_expenses(
 
 def map_expense_to_response(
     expense: Expense,
-    approval_token: Optional[str] = None,
+    approval_token: str | None = None,
     approval_email_queued: bool = False,
 ) -> ExpenseResponse:
     storage = StorageService()
@@ -469,10 +469,10 @@ def _ensure_approval_token_active(expense: Expense) -> None:
     if not expense.billable:
         raise NotFoundException("Expense not found or invalid link.")
     if expense.approval_token_expires_at is not None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires_at = expense.approval_token_expires_at
         if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
+            expires_at = expires_at.replace(tzinfo=UTC)
         if expires_at < now:
             raise BadRequestException("This expense approval link has expired.")
 
@@ -484,12 +484,12 @@ async def view_public_expense(db: AsyncSession, token: str) -> PublicExpenseView
     if not expense or not expense.billable:
         raise NotFoundException("Expense not found or invalid link.")
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     is_expired = False
     if expense.approval_token_expires_at is not None:
         expires_at = expense.approval_token_expires_at
         if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
+            expires_at = expires_at.replace(tzinfo=UTC)
         is_expired = expires_at < now
 
     if is_expired and expense.approval_status == "pending_approval":
@@ -562,7 +562,7 @@ async def approve_public_expense(
     )
 
     expense.approval_status = "approved"
-    expense.approved_at = datetime.now(timezone.utc)
+    expense.approved_at = datetime.now(UTC)
     expense.approved_by_name = actor_name
     if engagement:
         scope_changes = await ScopeChangeRepository(db).list_by_engagement(
@@ -603,7 +603,7 @@ async def decline_public_expense(
         raise BadRequestException("A reason is required when declining an expense.")
 
     expense.approval_status = "declined"
-    expense.declined_at = datetime.now(timezone.utc)
+    expense.declined_at = datetime.now(UTC)
     expense.decline_reason = reason
     await db.commit()
     await db.refresh(expense)
@@ -723,8 +723,8 @@ async def add_expenses_to_invoice(
         next_pos = 0
 
     total_added_minor = 0
-    added_ids: List[str] = []
-    now = datetime.now(timezone.utc)
+    added_ids: list[str] = []
+    now = datetime.now(UTC)
 
     for idx, exp in enumerate(expenses):
         desc = exp.description

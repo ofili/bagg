@@ -1,12 +1,11 @@
 from datetime import datetime
-from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class AbuseReportCreate(BaseModel):
-    reporter_email: Optional[str] = None
-    reporter_name: Optional[str] = None
+    reporter_email: str | None = None
+    reporter_name: str | None = None
     reason: str = Field(..., min_length=10)
 
 
@@ -16,7 +15,7 @@ class AbuseReportResponse(BaseModel):
     id: str
     invoice_id: str
     workspace_id: str
-    reporter_email: Optional[str] = None
+    reporter_email: str | None = None
     reason: str
     status: str
     created_at: datetime
@@ -47,7 +46,7 @@ class AccountDeletionRequest(BaseModel):
         max_length=100,
         description="Consumed account-deletion security challenge ID",
     )
-    reason: Optional[str] = None
+    reason: str | None = None
 
 
 class AccountDeletionResponse(BaseModel):

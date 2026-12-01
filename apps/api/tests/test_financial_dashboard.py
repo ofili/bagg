@@ -1,7 +1,9 @@
 import uuid
 from datetime import date, timedelta
+
 import pytest
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
+
 from app.main import app
 from tests.helpers import create_sent_invoice, login_code_for, set_workspace_tier
 
@@ -15,7 +17,15 @@ async def test_financial_dashboard_and_metrics_lifecycle():
         req_res = await client.post("/auth/magic-link", json={"email": test_email})
         assert req_res.status_code == 200
         code = login_code_for(test_email)
-        verify_res = await client.post("/auth/verify", json={"email": test_email, "code": code})
+        verify_res = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code,
+                "intent": "signup",
+                "full_name": "Financial Dashboard Test",
+            },
+        )
         client.cookies.set("bagg_session", verify_res.cookies["bagg_session"])
 
         # This test is about dashboard metrics, not free-tier metering.
@@ -48,7 +58,7 @@ async def test_financial_dashboard_and_metrics_lifecycle():
         )
 
         # 2. NGN Sent (Future Due: 250,000 NGN) -> Outstanding
-        inv_ngn_sent = await create_sent_invoice(
+        await create_sent_invoice(
             client,
             {
                 "client_id": client_id,
@@ -64,6 +74,7 @@ async def test_financial_dashboard_and_metrics_lifecycle():
             {
                 "client_id": client_id,
                 "currency": "NGN",
+                "issue_date": (today - timedelta(days=10)).isoformat(),
                 "due_date": (today - timedelta(days=3)).isoformat(),
                 "items": [{"description": "Old Graphic Assets", "quantity": 1, "unit_price_minor": 15000000}],
             },
@@ -103,7 +114,7 @@ async def test_financial_dashboard_and_metrics_lifecycle():
         assert confirm_res.status_code == 200, confirm_res.text
 
         # 5. USD Sent ($1,200 = 120,000 cents) -> Outstanding
-        inv_usd_sent = await create_sent_invoice(
+        await create_sent_invoice(
             client,
             {
                 "client_id": client_id,

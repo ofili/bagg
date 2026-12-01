@@ -1,21 +1,20 @@
 from datetime import date
-from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.public_access import enforce_public_access
-from app.domains.auth.dependencies import require_auth
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.pagination import PaginatedResponse
+from app.core.proxy import get_client_ip
+from app.core.public_access import enforce_public_access
+from app.domains.auth.dependencies import require_auth
 from app.domains.documents.delivery import (
     deliver_issued_document,
     deliver_public_document,
 )
 from app.domains.invoices.presenter import map_invoice_to_response
 from app.domains.invoices.schemas import InvoiceResponse
-from app.core.proxy import get_client_ip
 from app.domains.quotes import service
 from app.domains.quotes.acceptance import AcceptanceContext
 from app.domains.quotes.presenter import (
@@ -24,8 +23,8 @@ from app.domains.quotes.presenter import (
     map_quote_to_response,
 )
 from app.domains.quotes.schemas import (
-    PublicQuoteView,
     AcceptanceRecordResponse,
+    PublicQuoteView,
     QuoteAcceptRequest,
     QuoteCommentCreate,
     QuoteCommentResponse,
@@ -39,8 +38,8 @@ from app.domains.quotes.schemas import (
     QuoteSendResponse,
     QuoteUpdate,
 )
-from app.domains.workspaces.models import Workspace
 from app.domains.workspaces.dependencies import resolve_active_workspace
+from app.domains.workspaces.models import Workspace
 from app.integrations.email import EmailSender
 
 router = APIRouter(prefix="/quotes", tags=["Quotes"])
@@ -58,18 +57,18 @@ def _map(quote_obj, workspace: Workspace) -> QuoteResponse:
 async def list_quotes(
     page: int = Query(1, ge=1, description="Page number"),
     per_page: int = Query(20, ge=1, le=100, description="Items per page"),
-    search: Optional[str] = Query(
+    search: str | None = Query(
         None, description="Search by quote number or client name"
     ),
     sort_by: str = Query("sequence_number", description="Column to sort by"),
     sort_order: str = Query("desc", description="Sort order: asc or desc"),
-    client_id: Optional[str] = Query(None, description="Filter by client ID"),
-    status_filter: Optional[str] = Query(
+    client_id: str | None = Query(None, description="Filter by client ID"),
+    status_filter: str | None = Query(
         None,
         alias="status",
         description="Filter by status (draft, sent, viewed, accepted, declined, expired, converted)",
     ),
-    currency: Optional[str] = Query(None, description="Filter by currency"),
+    currency: str | None = Query(None, description="Filter by currency"),
     workspace: Workspace = Depends(resolve_active_workspace),
     db: AsyncSession = Depends(get_db),
 ):
@@ -139,7 +138,7 @@ async def get_quote_pdf(
     )
 
 
-@router.get("/{id}/revisions", response_model=List[QuoteRevisionResponse])
+@router.get("/{id}/revisions", response_model=list[QuoteRevisionResponse])
 async def list_quote_revisions(
     id: str,
     workspace: Workspace = Depends(resolve_active_workspace),
@@ -183,7 +182,7 @@ async def update_quote(
 @router.post("/{id}/send", response_model=QuoteSendResponse)
 async def send_quote(
     id: str,
-    payload: Optional[QuoteSendRequest] = None,
+    payload: QuoteSendRequest | None = None,
     workspace: Workspace = Depends(resolve_active_workspace),
     db: AsyncSession = Depends(get_db),
 ):
@@ -216,7 +215,7 @@ async def send_quote(
     )
 
 
-@router.get("/{id}/comments", response_model=List[QuoteCommentResponse])
+@router.get("/{id}/comments", response_model=list[QuoteCommentResponse])
 async def list_quote_comments(
     id: str,
     workspace: Workspace = Depends(resolve_active_workspace),
@@ -381,7 +380,7 @@ async def request_public_quote_review(
     )
 
 
-@router.get("/share/{token}/comments", response_model=List[QuoteCommentResponse])
+@router.get("/share/{token}/comments", response_model=list[QuoteCommentResponse])
 async def list_public_quote_comments(
     token: str,
     request: Request,

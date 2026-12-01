@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -52,7 +52,7 @@ class SharingBoundaryTests(unittest.TestCase):
 
         self.assertIn("stmt.with_for_update()", repo)
         self.assertIn(
-            'previous_claim.status = "superseded"',
+            "uq_payment_claims_one_pending_per_invoice",
             service,
         )
         self.assertRegex(
@@ -83,7 +83,7 @@ class SharingBoundaryTests(unittest.TestCase):
         ]
 
         self.assertIn("verify_invoice_checkout", verify)
-        self.assertIn("signed provider webhook", verify)
+        self.assertNotIn("confirm_payment", verify)
         self.assertNotIn("record_status_event", verify)
 
     def test_checkout_remains_delegated_to_payments_domain(self):

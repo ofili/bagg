@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -53,7 +53,7 @@ def invoice_document():
 def test_invoice_snapshot_is_json_compatible(invoice_document):
     snapshot = serialize_document_snapshot(
         invoice_document,
-        captured_at=datetime(2026, 11, 16, tzinfo=timezone.utc),
+        captured_at=datetime(2026, 11, 16, tzinfo=UTC),
     )
 
     assert snapshot["snapshot_schema_version"] == 1

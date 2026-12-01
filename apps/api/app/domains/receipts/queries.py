@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -179,5 +179,5 @@ async def get_statement(
         total_paid_minor=net_paid,
         closing_balance_minor=balance,
         business_name=workspace.business_name,
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(UTC),
     )

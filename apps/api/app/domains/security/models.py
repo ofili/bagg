@@ -1,15 +1,13 @@
 import uuid
 
 from sqlalchemy import (
-    Boolean,
+    JSON,
     Column,
     DateTime,
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
-    Text,
 )
 from sqlalchemy.sql import func
 

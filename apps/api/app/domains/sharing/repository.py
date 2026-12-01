@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -28,7 +26,7 @@ class SharingRepository:
         token: str,
         *,
         for_update: bool = False,
-    ) -> Optional[tuple[Invoice, Optional[str], Workspace]]:
+    ) -> tuple[Invoice, str | None, Workspace] | None:
         token_hash = hash_token(token)
 
         stmt = (
@@ -55,7 +53,7 @@ class SharingRepository:
         token: str,
         *,
         for_update: bool = False,
-    ) -> Optional[Invoice]:
+    ) -> Invoice | None:
         token_hash = hash_token(token)
 
         stmt = (
@@ -76,7 +74,7 @@ class SharingRepository:
     async def get_workspace(
         self,
         workspace_id: str,
-    ) -> Optional[Workspace]:
+    ) -> Workspace | None:
         result = await self.db.execute(
             select(Workspace).where(Workspace.id == workspace_id)
         )
@@ -86,7 +84,7 @@ class SharingRepository:
         self,
         workspace_id: str,
         currency: str,
-    ) -> Optional[PaymentProfile]:
+    ) -> PaymentProfile | None:
         stmt = (
             select(PaymentProfile)
             .where(
@@ -116,7 +114,7 @@ class SharingRepository:
     async def get_latest_claim(
         self,
         invoice_id: str,
-    ) -> Optional[PaymentClaim]:
+    ) -> PaymentClaim | None:
         stmt = (
             select(PaymentClaim)
             .where(PaymentClaim.invoice_id == invoice_id)
@@ -130,7 +128,7 @@ class SharingRepository:
     async def get_latest_receipt(
         self,
         invoice_id: str,
-    ) -> Optional[Receipt]:
+    ) -> Receipt | None:
         stmt = (
             select(Receipt)
             .where(Receipt.invoice_id == invoice_id)
@@ -185,7 +183,7 @@ class SharingRepository:
         document_id: str,
         document_number: str,
         link_url: str,
-        comment_id: Optional[str] = None,
+        comment_id: str | None = None,
     ) -> Notification:
         notification = Notification(
             workspace_id=workspace_id,

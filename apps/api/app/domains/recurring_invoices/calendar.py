@@ -2,7 +2,6 @@ from calendar import monthrange
 from datetime import date, timedelta
 from typing import Literal
 
-
 Frequency = Literal[
     "daily",
     "weekly",

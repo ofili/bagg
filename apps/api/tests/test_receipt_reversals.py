@@ -2,12 +2,12 @@ import uuid
 from datetime import date, timedelta
 
 import pytest
-from sqlalchemy import select
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 
-from app.main import app
 from app.domains.audit.models import AuditEvent
 from app.domains.lifecycle.models import DocumentStatusEvent
+from app.main import app
 from tests.helpers import authenticate_test_user, create_sent_invoice
 
 

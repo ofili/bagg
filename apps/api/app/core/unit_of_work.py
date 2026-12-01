@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Self
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -12,7 +14,7 @@ class UnitOfWork:
         self.session = session
         self._transaction = None
 
-    async def __aenter__(self) -> "UnitOfWork":
+    async def __aenter__(self) -> Self:
         self._transaction = await self.session.begin()
         return self
 

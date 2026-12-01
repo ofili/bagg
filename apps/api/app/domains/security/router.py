@@ -5,6 +5,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.errors import BadRequestException
 from app.core.proxy import get_client_ip
+from app.core.rate_limit import enforce_rate_limit
 from app.domains.email.service import enqueue_security_step_up
 from app.domains.security.dependencies import require_authenticated_user
 from app.domains.security.schemas import (
@@ -34,6 +35,23 @@ async def request_step_up(
     db: AsyncSession = Depends(get_db),
 ):
     user, workspace = auth_data
+
+    client_ip = get_client_ip(request)
+
+    await enforce_rate_limit(
+        action="security:step-up:request:user",
+        identity=user.id,
+        limit=6,
+        window_seconds=900,
+    )
+
+    await enforce_rate_limit(
+        action="security:step-up:request:ip",
+        identity=client_ip,
+        limit=10,
+        window_seconds=900,
+    )
+
     service = SecurityService(db)
 
     challenge, code = await service.create_challenge(
@@ -63,7 +81,7 @@ async def request_step_up(
         workspace_id=workspace.id,
         resource_type=payload.resource_type,
         resource_id=payload.resource_id,
-        ip_address=get_client_ip(request),
+        ip_address=client_ip,
         user_agent=request.headers.get("user-agent"),
         metadata={
             "purpose": payload.purpose,
@@ -93,6 +111,23 @@ async def verify_step_up(
     db: AsyncSession = Depends(get_db),
 ):
     user, workspace = auth_data
+
+    client_ip = get_client_ip(request)
+
+    await enforce_rate_limit(
+        action="security:step-up:verify:user",
+        identity=user.id,
+        limit=10,
+        window_seconds=900,
+    )
+
+    await enforce_rate_limit(
+        action="security:step-up:verify:ip",
+        identity=client_ip,
+        limit=30,
+        window_seconds=900,
+    )
+
     service = SecurityService(db)
 
     try:
@@ -112,7 +147,7 @@ async def verify_step_up(
             workspace_id=workspace.id,
             resource_type="security_challenge",
             resource_id=payload.challenge_id,
-            ip_address=get_client_ip(request),
+            ip_address=client_ip,
             user_agent=request.headers.get("user-agent"),
         )
         await db.commit()

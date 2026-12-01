@@ -1,8 +1,10 @@
 import uuid
+
 import pytest
-from httpx import AsyncClient, ASGITransport
+from httpx import ASGITransport, AsyncClient
+
 from app.main import app
-from tests.helpers import create_sent_invoice, login_code_for
+from tests.helpers import create_payment_profile, create_sent_invoice, login_code_for
 
 
 @pytest.mark.asyncio
@@ -14,19 +16,27 @@ async def test_client_portal_lifecycle():
         req_res = await client.post("/auth/magic-link", json={"email": test_email})
         assert req_res.status_code == 200
         code = login_code_for(test_email)
-        verify_res = await client.post("/auth/verify", json={"email": test_email, "code": code})
+        verify_res = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code,
+                "intent": "signup",
+                "full_name": "Client Portal Test",
+            },
+        )
         client.cookies.set("bagg_session", verify_res.cookies["bagg_session"])
 
         # Setup NGN Payment Profile
-        await client.post(
-            "/payments/profiles",
-            json={
+        await create_payment_profile(
+            client,
+            {
                 "currency": "NGN",
                 "bank_name": "Zenith Bank",
                 "account_name": "Portal Media Ltd",
                 "account_number": "1029384756",
-                "is_default": True
-            }
+                "is_default": True,
+            },
         )
 
         # Setup Client
@@ -54,7 +64,7 @@ async def test_client_portal_lifecycle():
                 "tax_rate_percent": 0.0,
             },
         )
-        inv_id = inv["id"]
+        inv["id"]
         token = inv["share_token"]
 
         # Invoice is now 'sent'

@@ -1,14 +1,19 @@
-import pytest
 import uuid
 from types import SimpleNamespace
-from httpx import AsyncClient, ASGITransport
+
+import pytest
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
-from app.main import app
-from tests.test_quotes import authenticate_test_user
 from app.core.database import AsyncSessionLocal
 from app.domains.engagements.models import Engagement
-from app.domains.expenses.service import (apply_pass_through_expenses_to_invoice, evaluate_expense_policy)
+from app.domains.expenses.service import (
+    apply_pass_through_expenses_to_invoice,
+    evaluate_expense_policy,
+)
+from app.main import app
+from tests.test_quotes import authenticate_test_user
+
 
 @pytest.mark.asyncio
 async def test_quote_expense_policy_and_engagement_snapshot():

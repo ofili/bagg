@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Optional
+from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
@@ -9,7 +9,6 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from urllib.parse import urlsplit
 
 from app.core.money import validate_currency
 from app.domains.payments.profile_rules import (
@@ -22,13 +21,13 @@ class PaymentProfileBase(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     currency: str
-    bank_name: Optional[str] = None
-    account_name: Optional[str] = None
-    account_number: Optional[str] = None
-    routing_number: Optional[str] = None
-    payment_link: Optional[str] = None
-    mobile_money_number: Optional[str] = None
-    instructions: Optional[str] = None
+    bank_name: str | None = None
+    account_name: str | None = None
+    account_number: str | None = None
+    routing_number: str | None = None
+    payment_link: str | None = None
+    mobile_money_number: str | None = None
+    instructions: str | None = None
     is_default: bool = True
 
     @field_validator("currency")
@@ -53,14 +52,14 @@ class PaymentProfileCreate(PaymentProfileBase):
 
 
 class PaymentProfileUpdate(BaseModel):
-    bank_name: Optional[str] = None
-    account_name: Optional[str] = None
-    account_number: Optional[str] = None
-    routing_number: Optional[str] = None
-    payment_link: Optional[str] = None
-    mobile_money_number: Optional[str] = None
-    instructions: Optional[str] = None
-    is_default: Optional[bool] = None
+    bank_name: str | None = None
+    account_name: str | None = None
+    account_number: str | None = None
+    routing_number: str | None = None
+    payment_link: str | None = None
+    mobile_money_number: str | None = None
+    instructions: str | None = None
+    is_default: bool | None = None
 
 
 class PaymentProfileResponse(PaymentProfileBase):
@@ -85,7 +84,7 @@ class PaymentProfileResponse(PaymentProfileBase):
 class PaymentProfileValidation(BaseModel):
     currency: str
     has_profile: bool
-    default_profile: Optional[PaymentProfileResponse] = None
+    default_profile: PaymentProfileResponse | None = None
     message: str
 
 
@@ -94,7 +93,7 @@ class PaymentSetupCurrency(BaseModel):
     profile_count: int
     has_profile: bool
     is_configured: bool
-    default_profile_id: Optional[str] = None
+    default_profile_id: str | None = None
     methods: list[str] = Field(default_factory=list)
 
 
@@ -105,25 +104,25 @@ class PaymentSetupResponse(BaseModel):
 
 
 class PaymentClaimCreate(BaseModel):
-    invoice_id: Optional[str] = None
+    invoice_id: str | None = None
 
     amount_minor: int
 
-    payment_date: Optional[date] = None
+    payment_date: date | None = None
 
-    reference: Optional[str] = Field(
+    reference: str | None = Field(
         default=None,
         max_length=120,
     )
 
-    proof_file_url: Optional[str] = Field(
+    proof_file_url: str | None = Field(
         default=None,
         max_length=2048,
     )
 
     @field_validator("reference")
     @classmethod
-    def clean_reference(cls, value: Optional[str]) -> Optional[str]:
+    def clean_reference(cls, value: str | None) -> str | None:
         if value is None:
             return None
 
@@ -135,8 +134,8 @@ class PaymentClaimCreate(BaseModel):
     @classmethod
     def validate_proof_file_url(
         cls,
-        value: Optional[str],
-    ) -> Optional[str]:
+        value: str | None,
+    ) -> str | None:
         if value is None:
             return None
 
@@ -174,24 +173,24 @@ class PaymentClaimResponse(BaseModel):
     amount_minor: int
     payment_date: date
 
-    reference: Optional[str] = None
-    proof_file_url: Optional[str] = None
+    reference: str | None = None
+    proof_file_url: str | None = None
 
     status: str = "pending"
-    rejection_reason: Optional[str] = None
+    rejection_reason: str | None = None
 
-    confirmed_at: Optional[datetime] = None
-    confirmed_amount_minor: Optional[int] = None
-    confirmed_by_user_id: Optional[str] = None
+    confirmed_at: datetime | None = None
+    confirmed_amount_minor: int | None = None
+    confirmed_by_user_id: str | None = None
 
-    rejected_at: Optional[datetime] = None
-    rejected_by_user_id: Optional[str] = None
+    rejected_at: datetime | None = None
+    rejected_by_user_id: str | None = None
 
     created_at: datetime
 
 
 class PaymentClaimConfirmRequest(BaseModel):
-    amount_paid_minor: Optional[int] = Field(
+    amount_paid_minor: int | None = Field(
         default=None,
         gt=0,
     )

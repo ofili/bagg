@@ -15,7 +15,7 @@ import hashlib
 import hmac
 import json
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 CONSENT_TEXT_VERSION = "quote-acceptance-v1"
 CONSENT_TEXT = (
@@ -31,16 +31,16 @@ _MAX_USER_AGENT_LENGTH = 512
 class AcceptanceContext:
     """Request details recorded alongside an acceptance."""
 
-    ip_address: Optional[str] = None
-    user_agent: Optional[str] = None
+    ip_address: str | None = None
+    user_agent: str | None = None
 
-    def clean_user_agent(self) -> Optional[str]:
+    def clean_user_agent(self) -> str | None:
         if not self.user_agent:
             return None
         return self.user_agent.strip()[:_MAX_USER_AGENT_LENGTH] or None
 
 
-def build_terms_snapshot(quote: Any, client_name: Optional[str], workspace: Any) -> dict:
+def build_terms_snapshot(quote: Any, client_name: str | None, workspace: Any) -> dict:
     """Canonical, JSON-serialisable record of the terms being accepted."""
     return {
         "schema_version": SNAPSHOT_SCHEMA_VERSION,
@@ -88,7 +88,7 @@ def hash_terms_snapshot(snapshot: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def verify_terms_hash(snapshot: Optional[dict], expected_hash: Optional[str]) -> Optional[bool]:
+def verify_terms_hash(snapshot: dict | None, expected_hash: str | None) -> bool | None:
     """True/False if the stored snapshot still matches its hash; None if no evidence was stored."""
     if not snapshot or not expected_hash:
         return None

@@ -6,7 +6,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.onboarding.models import OnboardingProgress
 from app.domains.workspaces.models import Workspace
 
-
 BASE_COMPLETED_STEPS = [
     "account_created",
     "workspace_created",

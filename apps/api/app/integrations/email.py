@@ -3,14 +3,13 @@ import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html import escape
-from typing import Optional
 
 import httpx
 
 from app.core.config import settings
 from app.integrations.email_delivery import (
-    deliver_email,
     DeliveryOutcome,
+    deliver_email,
 )
 
 logger = logging.getLogger(__name__)
@@ -62,7 +61,7 @@ class EmailSender:
                 response.text[:300],
             )
             return False
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.warning("SendlyAI email to %s failed: %s", to_email, exc)
             return False
 
@@ -82,7 +81,7 @@ class EmailSender:
                 )
             logger.info("Email delivered by SMTP to %s", to_email)
             return True
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             if settings.ENVIRONMENT.strip().lower() == "production":
                 logger.warning("SMTP email to %s failed: %s", to_email, exc)
                 return False
@@ -139,7 +138,7 @@ class EmailSender:
         quote_number: str,
         share_url: str,
         business_name: str,
-        client_name: Optional[str],
+        client_name: str | None,
         formatted_total: str,
         expires_at: str,
     ) -> bool:
@@ -165,7 +164,7 @@ class EmailSender:
         author_name: str,
         message: str,
         share_url: str,
-        item_description: Optional[str] = None,
+        item_description: str | None = None,
     ) -> bool:
         item_line = (
             f"<p><strong>About:</strong> {escape(item_description)}</p>"
@@ -278,7 +277,7 @@ def build_quote_email_payload(
     quote_number: str,
     share_url: str,
     business_name: str,
-    client_name: Optional[str],
+    client_name: str | None,
     formatted_total: str,
     expires_at: str,
 ) -> dict:
@@ -309,7 +308,7 @@ def build_expense_approval_email_payload(
     *,
     to_email: str,
     business_name: str,
-    client_name: Optional[str],
+    client_name: str | None,
     description: str,
     formatted_amount: str,
     share_url: str,
@@ -341,7 +340,7 @@ def build_scope_change_approval_email_payload(
     *,
     to_email: str,
     business_name: str,
-    client_name: Optional[str],
+    client_name: str | None,
     title: str,
     formatted_delta: str,
     share_url: str,

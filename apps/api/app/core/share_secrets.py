@@ -38,7 +38,7 @@ def _associated_data(document_type: str, document_id: str) -> bytes:
 
     return (
         f"bagg:document-share-secret:{KEY_VERSION}:" f"{document_type}:{document_id}"
-    ).encode("utf-8")
+    ).encode()
 
 
 def encrypt_share_token(

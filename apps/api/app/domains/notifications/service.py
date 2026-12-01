@@ -7,8 +7,7 @@ Standalone callers retain the existing commit-by-default behaviour.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
-from typing import List, Optional
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +30,7 @@ class NotificationService:
         document_id: str,
         document_number: str,
         link_url: str,
-        comment_id: Optional[str] = None,
+        comment_id: str | None = None,
         *,
         commit: bool = True,
     ) -> Notification:
@@ -83,7 +82,7 @@ class NotificationService:
         workspace_id: str,
         unread_only: bool = False,
         limit: int = 30,
-    ) -> List[Notification]:
+    ) -> list[Notification]:
         stmt = (
             select(Notification)
             .where(
@@ -120,7 +119,7 @@ class NotificationService:
         db: AsyncSession,
         notification_id: str,
         user_id: str,
-    ) -> Optional[Notification]:
+    ) -> Notification | None:
         stmt = select(Notification).where(
             Notification.id == notification_id,
             Notification.recipient_user_id == user_id,
@@ -132,7 +131,7 @@ class NotificationService:
         if notification is None:
             return None
 
-        notification.read_at = datetime.now(timezone.utc)
+        notification.read_at = datetime.now(UTC)
 
         await db.commit()
         await db.refresh(notification)
@@ -145,7 +144,7 @@ class NotificationService:
         user_id: str,
         workspace_id: str,
     ) -> int:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         stmt = (
             update(Notification)

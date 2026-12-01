@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import logging
-
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from html import escape
-from typing import List
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +13,7 @@ from app.core.money import format_money
 from app.domains.invoices.models import Invoice
 from app.domains.reminders.models import ReminderJob
 from app.domains.reminders.repository import ReminderRepository
+from app.domains.sharing.secrets import resolve_share_token
 from app.integrations.email_outbox import enqueue_email
 
 logger = logging.getLogger(__name__)
@@ -39,7 +38,7 @@ def calculate_schedule_datetime(
     return datetime.combine(
         target_date,
         time(hour_utc, 0),
-        tzinfo=timezone.utc,
+        tzinfo=UTC,
     )
 
 
@@ -62,7 +61,7 @@ async def schedule_invoice_reminders(
     commit: bool = False,
     cycle: int = 0,
     future_only: bool = False,
-) -> List[ReminderJob]:
+) -> list[ReminderJob]:
     """Schedule an invoice's reminder cadence for a specific cycle.
 
     Cycle zero retains the original idempotency key format. Later cycles
@@ -77,7 +76,7 @@ async def schedule_invoice_reminders(
         return []
 
     repository = ReminderRepository(db)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     cadence = [
         ("upcoming_3d", invoice.due_date - timedelta(days=3)),
@@ -135,7 +134,7 @@ async def resume_invoice_reminders(
     db: AsyncSession,
     *,
     commit: bool = False,
-) -> List[ReminderJob]:
+) -> list[ReminderJob]:
     """Start a fresh, future-only reminder cycle after claim resolution.
 
     The caller is responsible for changing the claim out of pending state
@@ -330,7 +329,7 @@ async def process_due_reminders(
     key and row lock prevent concurrent processors from enqueuing duplicates.
     """
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stale_before = now - timedelta(seconds=REMINDER_LEASE_SECONDS)
 
     repository = ReminderRepository(db)
@@ -419,13 +418,20 @@ async def process_due_reminders(
                 job.status = "pending"
                 continue
 
-            if not invoice.share_token:
+            share_token = await resolve_share_token(
+                db,
+                document_type="invoice",
+                document_id=invoice.id,
+                expected_hash=invoice.share_token_hash,
+            ) or invoice.share_token
+
+            if not share_token:
                 job.status = "failed"
                 job.error_message = "Invoice has no active public share token"
                 continue
 
             base_url = settings.WEB_BASE_URL.rstrip("/")
-            share_url = f"{base_url}/i/{invoice.share_token}"
+            share_url = f"{base_url}/i/{share_token}"
 
             client_name = client.name or "Valued Client"
             invoice_number = invoice.invoice_number or invoice.id

@@ -10,9 +10,8 @@ import asyncio
 import logging
 import signal
 import time
-
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Awaitable, Callable
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -227,7 +226,7 @@ async def run_scheduler(
                     stop_event.wait(),
                     timeout=max(1, settings.SCHEDULER_LEADER_RETRY_SECONDS),
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
     if leadership is None:
@@ -236,7 +235,6 @@ async def run_scheduler(
     active: dict[str, asyncio.Task[None]] = {}
     now = time.monotonic()
     next_run = {task.name: now for task in registered_tasks}
-    task_by_name = {task.name: task for task in registered_tasks}
     heartbeat_seconds = max(5, settings.SCHEDULER_HEARTBEAT_SECONDS)
     next_heartbeat = now + heartbeat_seconds
 
@@ -309,7 +307,7 @@ async def run_scheduler(
 
             try:
                 await asyncio.wait_for(stop_event.wait(), timeout=timeout)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
     finally:

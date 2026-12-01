@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -31,7 +31,7 @@ async def test_revoke_all_sessions_is_user_scoped(db_session):
     db_session.add_all([user_a, user_b])
     await db_session.flush()
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     session_a1 = UserSession(
         id=hash_session_token(f"session-a1-{suffix}"),

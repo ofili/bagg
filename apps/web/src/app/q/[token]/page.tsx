@@ -191,6 +191,7 @@ export default function PublicQuotePage() {
                 {
                     accepted_by_name: acceptName.trim(),
                     version: quote.version,
+                    agreed_to_terms: agreedToTerms,
                 },
                 { pathParams: { token } },
             );

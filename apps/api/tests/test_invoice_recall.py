@@ -139,12 +139,10 @@ async def test_recall_rejects_fully_paid_invoice():
 
 
 from datetime import date
-from types import SimpleNamespace
 
 import pytest
 
 from app.domains.invoices import recall_service
-from app.domains.invoices.recall_service import InvoiceRecallService
 
 
 class SnapshotRepository:

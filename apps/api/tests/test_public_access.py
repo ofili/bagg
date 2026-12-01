@@ -1,5 +1,4 @@
 import pytest
-
 from fastapi import HTTPException, Request, Response
 from httpx import ASGITransport, AsyncClient
 

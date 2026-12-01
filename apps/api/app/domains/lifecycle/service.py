@@ -1,5 +1,4 @@
-from datetime import date, datetime, timezone
-from typing import Optional
+from datetime import UTC, date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -188,8 +187,8 @@ def _get_document_statuses(document_type: str) -> frozenset[str]:
 
 def canonical_document_status(
     document_type: str,
-    status: Optional[str],
-) -> Optional[str]:
+    status: str | None,
+) -> str | None:
     """Normalise a persisted or legacy status to its canonical value."""
     if status is None:
         return None
@@ -252,7 +251,7 @@ def invoice_balance_minor(invoice) -> int:
 
 def invoice_is_overdue(
     invoice,
-    today: Optional[date] = None,
+    today: date | None = None,
 ) -> bool:
     status = canonical_document_status("invoice", invoice.status)
 
@@ -270,7 +269,7 @@ def invoice_is_overdue(
 
 def invoice_days_overdue(
     invoice,
-    today: Optional[date] = None,
+    today: date | None = None,
 ) -> int:
     if not invoice_is_overdue(invoice, today):
         return 0
@@ -300,7 +299,7 @@ def invoice_payment_state(invoice) -> str:
 
 def effective_invoice_status(
     invoice,
-    today: Optional[date] = None,
+    today: date | None = None,
 ) -> str:
     if invoice_is_overdue(invoice, today):
         return "overdue"
@@ -310,7 +309,7 @@ def effective_invoice_status(
 
 def user_facing_invoice_status(
     invoice,
-    today: Optional[date] = None,
+    today: date | None = None,
 ) -> str:
     """Return the client-facing invoice status label."""
     status = effective_invoice_status(invoice, today)
@@ -333,7 +332,7 @@ def user_facing_invoice_status(
 
 def quote_is_expired(
     quote,
-    today: Optional[date] = None,
+    today: date | None = None,
 ) -> bool:
     status = canonical_document_status("quote", quote.status)
 
@@ -347,7 +346,7 @@ def quote_is_expired(
 
 def effective_quote_status(
     quote,
-    today: Optional[date] = None,
+    today: date | None = None,
 ) -> str:
     if quote_is_expired(quote, today):
         return "expired"
@@ -360,12 +359,12 @@ def record_status_event(
     workspace_id: str,
     document_type: str,
     document_id: str,
-    from_status: Optional[str],
+    from_status: str | None,
     to_status: str,
     actor_type: str = "system",
-    actor_id: Optional[str] = None,
+    actor_id: str | None = None,
     source: str = "system",
-    metadata: Optional[dict] = None,
+    metadata: dict | None = None,
 ) -> DocumentStatusEvent:
     """
     Record a lifecycle event without changing the document.
@@ -409,9 +408,9 @@ def transition_document(
     document_type: str,
     to_status: str,
     actor_type: str = "system",
-    actor_id: Optional[str] = None,
+    actor_id: str | None = None,
     source: str = "system",
-    metadata: Optional[dict] = None,
+    metadata: dict | None = None,
 ) -> DocumentStatusEvent:
     """
     Validate, mutate and record one document lifecycle transition.
@@ -513,7 +512,7 @@ def record_document_first_view(
     else:
         return False
 
-    document.viewed_at = datetime.now(timezone.utc)
+    document.viewed_at = datetime.now(UTC)
     return True
 
 
@@ -523,7 +522,7 @@ def record_quote_invoice_linked(
     quote,
     invoice,
     actor_type: str,
-    actor_id: Optional[str] = None,
+    actor_id: str | None = None,
     source: str,
 ) -> DocumentStatusEvent:
     """
@@ -769,9 +768,9 @@ def record_payment_claim_created(
     claim,
     workspace_id: str,
     actor_type: str = "client",
-    actor_id: Optional[str] = None,
+    actor_id: str | None = None,
     source: str = "client_payment_claim",
-    metadata: Optional[dict] = None,
+    metadata: dict | None = None,
 ) -> DocumentStatusEvent:
     """
     Record the creation of a pending payment claim.
@@ -806,9 +805,9 @@ def record_receipt_reversal_created(
     *,
     reversal,
     actor_type: str = "issuer",
-    actor_id: Optional[str] = None,
+    actor_id: str | None = None,
     source: str = "receipt_reversal_created",
-    metadata: Optional[dict] = None,
+    metadata: dict | None = None,
 ) -> DocumentStatusEvent:
     """
     Record the creation of a receipt reversal.
@@ -849,9 +848,9 @@ def transition_payment_claim(
     workspace_id: str,
     to_status: str,
     actor_type: str = "system",
-    actor_id: Optional[str] = None,
+    actor_id: str | None = None,
     source: str = "system",
-    metadata: Optional[dict] = None,
+    metadata: dict | None = None,
 ) -> DocumentStatusEvent:
     """
     Validate, mutate and record one payment-claim lifecycle transition.

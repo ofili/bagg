@@ -1,9 +1,10 @@
 """Invoice payment-attempt lifecycle; SQL is encapsulated by PaymentRepository."""
 
-from datetime import datetime, timezone
-from typing import Optional
 import uuid
+from datetime import UTC, datetime
+
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.errors import BadRequestException, NotFoundException
 from app.domains.invoices.models import Invoice
 from app.domains.payments.models import InvoicePaymentAttempt
@@ -24,7 +25,7 @@ def new_paystack_reference() -> str:
 
 async def get_attempt_by_reference(
     db: AsyncSession, provider: str, reference: str, *, lock: bool = False
-) -> Optional[InvoicePaymentAttempt]:
+) -> InvoicePaymentAttempt | None:
     return await PaymentRepository(db).get_attempt_by_reference(
         provider, reference, lock=lock
     )
@@ -63,14 +64,14 @@ async def mark_attempt_initialized(
 ) -> None:
     attempt.checkout_url = checkout_url
     attempt.status = "pending"
-    attempt.initialized_at = datetime.now(timezone.utc)
+    attempt.initialized_at = datetime.now(UTC)
 
 
 async def mark_attempt_initialization_failed(
     db: AsyncSession, attempt: InvoicePaymentAttempt, *, reason: str
 ) -> None:
     attempt.status = "failed"
-    attempt.failed_at = datetime.now(timezone.utc)
+    attempt.failed_at = datetime.now(UTC)
     attempt.reconciliation_reason = reason[:2000]
 
 
@@ -84,7 +85,7 @@ async def mark_attempt_processing(
         "reconciliation_required",
     }:
         attempt.status = "processing"
-        attempt.processing_at = datetime.now(timezone.utc)
+        attempt.processing_at = datetime.now(UTC)
 
 
 async def invalidate_open_invoice_attempts(db: AsyncSession, invoice: Invoice) -> int:
@@ -94,7 +95,7 @@ async def invalidate_open_invoice_attempts(db: AsyncSession, invoice: Invoice) -
             "A payment transaction is processing. Resolve its provider status before recalling this invoice."
         )
     attempts = await repo.list_open_attempts(invoice.id)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for attempt in attempts:
         attempt.status = "invalidated"
         attempt.invalidated_at = now

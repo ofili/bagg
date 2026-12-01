@@ -22,33 +22,47 @@ Arithmetic Vectors (all in kobo – minor units):
     Deposit: 50% = 25,000,000 kobo (₦250,000.00)
 """
 import uuid
-import pytest
 from datetime import date, timedelta
-from httpx import AsyncClient, ASGITransport
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from app.core.config import settings
 from app.main import app
-from tests.helpers import create_sent_invoice, login_code_for
+from tests.helpers import create_payment_profile, create_sent_invoice, login_code_for
 
 
 @pytest.mark.asyncio
-async def test_fast_follows_direct_checkout_milestones_and_wht():
+async def test_fast_follows_direct_checkout_milestones_and_wht(monkeypatch):
+    monkeypatch.setattr(settings, "DIRECT_INVOICE_CHECKOUT_ENABLED", True)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         # --- Auth ---
         test_email = f"fast-follows-{uuid.uuid4().hex[:6]}@studio.ng"
-        req_res = await client.post("/auth/magic-link", json={"email": test_email})
+        await client.post("/auth/magic-link", json={"email": test_email})
         code = login_code_for(test_email)
-        verify_res = await client.post("/auth/verify", json={"email": test_email, "code": code})
+        verify_res = await client.post(
+            "/auth/verify",
+            json={
+                "email": test_email,
+                "code": code,
+                "intent": "signup",
+                "full_name": "Fast Follows Test",
+            },
+        )
         client.cookies.set("bagg_session", verify_res.cookies["bagg_session"])
 
         # --- Payment Profile ---
-        pp_res = await client.post("/payments/profiles", json={
-            "currency": "NGN",
-            "bank_name": "Guaranty Trust Bank",
-            "account_name": "Studio Fast-Follows Ltd",
-            "account_number": "0987654321",
-            "is_default": True,
-        })
-        assert pp_res.status_code == 201
+        await create_payment_profile(
+            client,
+            {
+                "currency": "NGN",
+                "bank_name": "Guaranty Trust Bank",
+                "account_name": "Studio Fast-Follows Ltd",
+                "account_number": "0987654321",
+                "is_default": True,
+            },
+        )
 
         # --- Create Corporate Client ---
         corp_client = await client.post("/clients", json={

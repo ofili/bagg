@@ -5,21 +5,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.domains.auth.models import User
+from app.domains.control_plane import analytics_service
 from app.domains.control_plane.dependencies import (
     require_control_plane_admin,
 )
 from app.domains.entitlements.governance_schemas import (
     EntitlementOverrideCreate,
-    EntitlementOverrideRevoke,
     EntitlementOverrideResponse,
+    EntitlementOverrideRevoke,
 )
 from app.domains.entitlements.service import (
     grant_entitlement_override,
     list_entitlement_overrides,
     revoke_entitlement_override,
 )
-from app.domains.control_plane import analytics_service
-
 
 router = APIRouter(
     prefix="/control-plane",

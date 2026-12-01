@@ -1,13 +1,12 @@
 
-from datetime import datetime
 
 from sqlalchemy import (
     Column,
-    String,
     DateTime,
     ForeignKey,
-    Integer,
     Index,
+    Integer,
+    String,
     Text,
     func,
 )
