@@ -45,7 +45,7 @@ services:
       MP_MAX_MESSAGES: 500
 
   minio:
-    image: quay.io/minio/minio:RELEASE.2024-01-16T16-07-38Z
+    image: cgr.dev/chainguard/minio:latest
     container_name: bagg-minio
     restart: unless-stopped
     profiles:

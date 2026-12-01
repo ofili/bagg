@@ -14,7 +14,10 @@ import { cn } from '@/lib/cn';
 export function DocTabs({ className = '' }: { className?: string }) {
     const pathname = usePathname();
     return (
-        <nav aria-label="Documents" className={cn('flex gap-1.5 sm:w-fit', className)}>
+        <nav
+            aria-label="Documents"
+            className={cn('flex gap-2 border-b border-line sm:gap-6', className)}
+        >
             {TABS.map((t) => {
                 const active = pathname === t.href || pathname.startsWith(t.href + '/');
                 return (
@@ -23,8 +26,10 @@ export function DocTabs({ className = '' }: { className?: string }) {
                         href={t.href}
                         aria-current={active ? 'page' : undefined}
                         className={cn(
-                            'flex min-h-11 flex-1 items-center justify-center rounded-full border-brut-thin border-ink text-body sm:flex-none sm:px-5',
-                            active ? 'bg-sun font-extrabold text-on-sun' : 'bg-surface font-medium text-text-soft',
+                            '-mb-px flex min-h-11 flex-1 items-center justify-center border-b-2 px-1 text-body transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-mango sm:flex-none sm:px-2',
+                            active
+                                ? 'border-ink font-extrabold text-ink'
+                                : 'border-transparent font-medium text-text-soft hover:border-line hover:text-ink',
                         )}
                     >
                         {t.label}
