@@ -80,8 +80,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run frontend unit tests
-        run: pnpm --filter @bagg/web test:unit
+      - name: Unit & component tests (web)
+        run: pnpm --filter @bagg/web test
 
       - name: Lint frontend workspace
         run: pnpm lint

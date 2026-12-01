@@ -6,7 +6,7 @@ import {
   lineTotalMinor,
   type LineItem,
 } from '@/components/invoice';
-import { toMinor } from '@/lib/amount';
+import { percentOfMinor, toMinor } from '@/lib/amount';
 
 const API_BASE = '/api';
 
@@ -134,8 +134,8 @@ export function useRecurringDraft() {
   const taxRate = parseFloat(taxText) || 0;
   const whtRate = parseFloat(whtText) || 0;
 
-  const taxMinor = Math.round(subtotalMinor * (taxRate / 100));
-  const whtMinor = Math.round(subtotalMinor * (whtRate / 100));
+  const taxMinor = percentOfMinor(subtotalMinor, taxRate);
+  const whtMinor = percentOfMinor(subtotalMinor, whtRate);
   const totalMinor = Math.max(0, subtotalMinor + taxMinor - whtMinor);
 
   function validate(): string | null {

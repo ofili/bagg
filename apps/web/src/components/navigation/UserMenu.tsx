@@ -137,9 +137,12 @@ const itemClass = cn(
 export function MenuBody({
   me,
   onNavigate,
+  includeEngagements = false,
 }: {
   me: Me | null;
   onNavigate?: () => void;
+  /** Phones only: the tab bar has no Engagements tab, so it is listed here. */
+  includeEngagements?: boolean;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -186,6 +189,21 @@ export function MenuBody({
           </p>
         </div>
       </div>
+
+      {includeEngagements ? (
+        <>
+          <Link
+            href="/engagements"
+            role="menuitem"
+            className={itemClass}
+            onClick={onNavigate}
+          >
+            Engagements
+          </Link>
+
+          <div className="my-1 border-t-2 border-ink" />
+        </>
+      ) : null}
 
       <Link
         href="/profile"

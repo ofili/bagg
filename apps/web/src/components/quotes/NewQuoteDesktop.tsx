@@ -31,7 +31,7 @@ import {
   buttonStyles,
 } from '@/components/ui';
 import { InlineClientModal, type InlineCreatedClient } from '@/components/clients/InlineClientModal';
-import { cleanAmount, toMinor } from '@/lib/amount';
+import { cleanAmount, percentOfMinor, toMinor } from '@/lib/amount';
 
 const API_BASE = '/api';
 
@@ -107,12 +107,12 @@ export function NewQuoteDesktop() {
   const discountedMinor = Math.max(0, subtotalMinor - discountMinor);
   const taxPercent = parseFloat(taxText) || 0;
   const whtPercent = parseFloat(whtText) || 0;
-  const taxMinor = Math.round(discountedMinor * (taxPercent / 100));
+  const taxMinor = percentOfMinor(discountedMinor, taxPercent);
   const totalMinor = discountedMinor + taxMinor;
-  const whtMinor = Math.round(discountedMinor * (whtPercent / 100));
+  const whtMinor = percentOfMinor(discountedMinor, whtPercent);
   const netMinor = Math.max(0, totalMinor - whtMinor);
   const depositPercent = depositText === '' ? null : parseFloat(depositText) || 0;
-  const depositMinor = depositPercent ? Math.round(netMinor * (depositPercent / 100)) : 0;
+  const depositMinor = depositPercent ? percentOfMinor(netMinor, depositPercent) : 0;
 
   const handleCreate = async () => {
     if (!selectedClientId) {

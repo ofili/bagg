@@ -14,7 +14,7 @@ import {
     newLineItem,
     type LineItem,
 } from '@/components/invoice';
-import { toMinor } from '@/lib/amount';
+import { percentOfMinor, toMinor } from '@/lib/amount';
 
 const API_BASE = '/api';
 
@@ -201,13 +201,9 @@ export function useQuoteDraft() {
     const expenseThresholdMinor = expenseThresholdText ? toMinor(expenseThresholdText) : 0;
     const expenseCapMinor = expenseCapText ? toMinor(expenseCapText) : 0;
 
-    const taxMinor = Math.round(
-        discountedSubtotalMinor * (taxPercent / 100),
-    );
+    const taxMinor = percentOfMinor(discountedSubtotalMinor, taxPercent);
 
-    const whtMinor = Math.round(
-        discountedSubtotalMinor * (whtPercent / 100),
-    );
+    const whtMinor = percentOfMinor(discountedSubtotalMinor, whtPercent);
 
     /*
      * WHT is treated as a deduction from the amount payable.
@@ -220,9 +216,7 @@ export function useQuoteDraft() {
         grossMinor - whtMinor,
     );
 
-    const depositMinor = Math.round(
-        netMinor * (depositPercent / 100),
-    );
+    const depositMinor = percentOfMinor(netMinor, depositPercent);
 
     /*
      * Validate individual line items.
@@ -279,7 +273,9 @@ export function useQuoteDraft() {
             return 'The quote total is zero. Add a price to at least one line item.';
         }
 
-        if (discountMinor > subtotalMinor) {
+        // Check what was typed. discountMinor is already capped at the subtotal
+        // (so the preview never goes negative), which would hide this mistake.
+        if (Math.max(0, toMinor(discountText)) > subtotalMinor) {
             return 'The discount cannot exceed the subtotal.';
         }
 

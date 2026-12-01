@@ -69,6 +69,51 @@
         "deposit_amount_minor": 4612500,
         "formatted_total": "₦96,750.00"
       }
+    },
+    {
+      "description": "NGN half-up rounding: 7.25% of N2.00 is 14.5 kobo, which rounds up to 15",
+      "currency": "NGN",
+      "items": [
+        {
+          "description": "Small item",
+          "quantity": 1,
+          "unit_price_minor": 200
+        }
+      ],
+      "discount_minor": 0,
+      "tax_percent": 7.25,
+      "expected": {
+        "subtotal_minor": 200,
+        "discounted_subtotal_minor": 200,
+        "tax_minor": 15,
+        "total_minor": 215,
+        "formatted_total": "₦2.15"
+      }
+    },
+    {
+      "description": "NGN half-up rounding on tax, withholding tax and deposit together",
+      "currency": "NGN",
+      "items": [
+        {
+          "description": "Small item",
+          "quantity": 1,
+          "unit_price_minor": 200
+        }
+      ],
+      "discount_minor": 0,
+      "tax_percent": 7.25,
+      "wht_percent": 0.25,
+      "deposit_percent": 50.0,
+      "expected": {
+        "subtotal_minor": 200,
+        "discounted_subtotal_minor": 200,
+        "tax_minor": 15,
+        "total_minor": 215,
+        "wht_minor": 1,
+        "net_payable_minor": 214,
+        "deposit_amount_minor": 107,
+        "formatted_total": "₦2.15"
+      }
     }
   ]
 }

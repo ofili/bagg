@@ -107,6 +107,15 @@ Runs unit tests that validate minor-unit integer arithmetic against [fixtures/mo
 pnpm test:api
 ```
 
+### Frontend Unit & Component Tests
+Runs [Vitest](https://vitest.dev) with Testing Library for the web app: money and status logic, the open-redirect guard, route protection, the service worker, navigation, the data hooks and the sign-in flow. It also runs the same [shared money vectors](./fixtures/money-vectors.json) as the API, so the browser preview can never drift from the server:
+```bash
+pnpm --filter @bagg/web test            # run once
+pnpm --filter @bagg/web test:watch      # re-run on save
+pnpm --filter @bagg/web test:coverage   # coverage report in apps/web/coverage
+```
+Tests live in `apps/web/tests/` (`unit/`, `hooks/`, `components/`, shared `helpers/`). Files that need Node rather than a browser (middleware, service worker) start with `// @vitest-environment node`.
+
 ### End-to-End Suite
 Runs Playwright smoke tests verifying the landing page, dashboard, and public invoice share view:
 ```bash

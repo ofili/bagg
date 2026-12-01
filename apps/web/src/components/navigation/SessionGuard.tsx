@@ -17,6 +17,11 @@
 
 import { useEffect } from "react";
 
+/** Where an expired session sends the person, so they come back to the same page afterwards. */
+export function expiredLoginUrl(next: string): string {
+    return `/login?expired=1&next=${encodeURIComponent(next)}`;
+}
+
 export function SessionGuard() {
     useEffect(() => {
         const original = window.fetch;
@@ -27,15 +32,17 @@ export function SessionGuard() {
             if (res.status == 401 && !redirecting) {
                 const input = args[0];
                 const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-                const path = new URL(raw, window.location.origin).pathname;
-                if (path.startsWith('/api/') && !path.startsWith('/api/auth')) {
+                const target = new URL(raw, window.location.origin);
+                // Only Bagg's own API says anything about Bagg's session. A 401 from
+                // another site (a payment provider, say) must not sign the person out.
+                const path = target.pathname;
+                if (target.origin === window.location.origin && path.startsWith('/api/') && !path.startsWith('/api/auth')) {
                     redirecting = true;
                     const next = window.location.pathname + window.location.search;
                     original('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {}).finally(() =>
                     // A hard navigation is deliberate: it drops all cached
                     // client state after the session has been revoked.
-                    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-                    window.location.assign(`/login?expired=1&next=${encodeURIComponent(next)}`));
+                    window.location.assign(expiredLoginUrl(next)));
                 }
             }
             return res

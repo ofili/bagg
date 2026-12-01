@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { lineTotalMinor, newLineItem, type LineItem } from '@/components/invoice';
-import { toMinor } from '@/lib/amount';
+import { percentOfMinor, toMinor } from '@/lib/amount';
 
 const API_BASE = '/api';
 
@@ -238,7 +238,7 @@ export function useInvoiceDraft() {
   const discountMinor = toMinor(discountText);
   const discountedSubtotalMinor = Math.max(0, subtotalMinor - discountMinor);
   const taxPercent = parseFloat(taxText) || 0;
-  const taxMinor = Math.round(discountedSubtotalMinor * (taxPercent / 100));
+  const taxMinor = percentOfMinor(discountedSubtotalMinor, taxPercent);
   const totalMinor = discountedSubtotalMinor + taxMinor;
 
   /** Returns a validation message, or null when the draft is valid. */

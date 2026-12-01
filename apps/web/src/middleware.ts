@@ -7,6 +7,7 @@ const PROTECTED_PREFIXES = [
   '/invoices',
   '/recurring-invoices',
   '/engagements',
+  '/control-plane',
   '/quotes',
   '/clients',
   '/receipts',

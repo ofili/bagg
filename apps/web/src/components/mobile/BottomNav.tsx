@@ -1,13 +1,15 @@
 'use client';
 
 /*
- * Phone tab bar: Home, Money, [+ create], Engagements, Clients, Me.
+ * Phone tab bar: Home, Money, [+ create], Clients, Me. Four tabs and one action,
+ * so labels stay readable on 360px phones.
  *
  * - "Money" stays active on /invoices, /quotes, /receipts and
  *   /recurring-invoices. Those four share the DocTabs switcher at the top of
  *   each list page.
  * - "+" opens a bottom sheet to create an invoice, quote, client and more.
- * - "Me" opens the account sheet (profile, workspace settings, plan, log out).
+ * - "Me" opens the account sheet: Engagements, profile, workspace settings, plan, log out.
+ *   Engagements lives here on phones, and in the sidebar on larger screens.
  * - The overdue badge reads /api/invoices/metrics and adds up the counts of
  *   every currency. It is a count, not a sum of money.
  *
@@ -17,7 +19,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Briefcase, House, Plus, Receipt, User, Users } from '@phosphor-icons/react';
+import { House, Plus, Receipt, User, Users } from '@phosphor-icons/react';
 import { shouldShowBottomNav } from './bottom-nav-routes';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { MenuBody, useMe } from '@/components/navigation/UserMenu';
@@ -35,7 +37,6 @@ const LEFT: Tab[] = [
     { label: 'Money', href: '/invoices', match: MONEY_MATCH, icon: Receipt },
 ];
 const RIGHT: Tab[] = [
-    { label: 'Engagements', href: '/engagements', match: ['/engagements'], icon: Briefcase },
     { label: 'Clients', href: '/clients', match: ['/clients'], icon: Users },
 ];
 
@@ -65,7 +66,7 @@ function TabLink({ tab, active, badge }: { tab: Tab; active: boolean; badge?: nu
             <Link
                 href={tab.href}
                 aria-current={active ? 'page' : undefined}
-                className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] leading-4"
+                className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-caption"
             >
         <span
             className={cn(
@@ -81,7 +82,7 @@ function TabLink({ tab, active, badge }: { tab: Tab; active: boolean; badge?: nu
             </span>
             ) : null}
         </span>
-                <span className={cn('whitespace-nowrap', active ? 'font-extrabold text-ink' : 'font-medium text-text-soft')}>{tab.label}</span>
+                <span className={active ? 'font-extrabold text-ink' : 'font-medium text-text-soft'}>{tab.label}</span>
             </Link>
         </li>
     );
@@ -122,7 +123,7 @@ export function BottomNav({ className = '' }: { className?: string }) {
                         />
                     ))}
 
-                    <li className="flex w-16 justify-center">
+                    <li className="flex w-20 justify-center">
                         <button
                             type="button"
                             aria-label="Create"
@@ -143,7 +144,7 @@ export function BottomNav({ className = '' }: { className?: string }) {
                             type="button"
                             aria-haspopup="dialog"
                             onClick={() => setMeOpen(true)}
-                            className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-[11px] leading-4"
+                            className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-caption"
                         >
               <span className="flex h-7 w-14 items-center justify-center rounded-full text-text-soft">
                 <User aria-hidden className="h-[22px] w-[22px]" />
@@ -181,7 +182,7 @@ export function BottomNav({ className = '' }: { className?: string }) {
             <Sheet open={meOpen} onOpenChange={setMeOpen}>
                 <SheetContent title="Account">
                     <div className="p-4 pb-8">
-                        <MenuBody me={me} onNavigate={() => setMeOpen(false)} />
+                        <MenuBody me={me} includeEngagements onNavigate={() => setMeOpen(false)} />
                     </div>
                 </SheetContent>
             </Sheet>
