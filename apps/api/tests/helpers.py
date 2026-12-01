@@ -202,3 +202,53 @@ async def create_payment_profile(
     )
     assert res.status_code == 201, res.text
     return res.json()
+
+
+async def authenticate_staff(
+    client: AsyncClient,
+    email: str,
+    *,
+    full_name: str = "Control Plane Staff",
+    status: str = "active",
+    db: Any | None = None,
+) -> Any:
+    """Create a staff user + session and attach the bagg_admin_session cookie."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.core.database import AsyncSessionLocal
+    from app.domains.admin_auth.auth_models import AdminSession
+    from app.domains.admin_auth.crypto import new_token, token_hash
+    from app.domains.admin_auth.dependencies import ADMIN_SESSION_COOKIE_NAME
+    from app.domains.admin_auth.models import AdminUser, AdminUserStatus
+
+    now = datetime.now(UTC)
+    raw_token = new_token()
+
+    async def _create(session):
+        admin = AdminUser(
+            email=email.strip().lower(),
+            full_name=full_name,
+            status=status,
+            activated_at=now if status == AdminUserStatus.ACTIVE else None,
+        )
+        session.add(admin)
+        await session.flush()
+
+        staff_session = AdminSession(
+            id=token_hash(raw_token),
+            admin_user_id=admin.id,
+            expires_at=now + timedelta(hours=8),
+            mfa_verified_at=now,
+        )
+        session.add(staff_session)
+        await session.commit()
+        return admin
+
+    if db is not None:
+        admin = await _create(db)
+    else:
+        async with AsyncSessionLocal() as session:
+            admin = await _create(session)
+
+    client.cookies.set(ADMIN_SESSION_COOKIE_NAME, raw_token)
+    return admin

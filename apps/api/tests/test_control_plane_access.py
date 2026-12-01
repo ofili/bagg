@@ -3,9 +3,9 @@ import uuid
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.core.config import settings
+from app.domains.admin_auth.models import AdminUserStatus
 from app.main import app
-from tests.helpers import login_code_for
+from tests.helpers import authenticate_staff, login_code_for
 
 
 async def authenticate(
@@ -43,21 +43,15 @@ async def test_control_plane_requires_authentication():
         transport=transport,
         base_url="http://test",
     ) as client:
-        response = await client.get("/control-plane/me")
+        response = await client.get("/control/v1/me")
+        legacy_response = await client.get("/control-plane/me")
 
     assert response.status_code == 401
+    assert legacy_response.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_control_plane_denies_authenticated_customer(
-    monkeypatch,
-):
-    monkeypatch.setattr(
-        settings,
-        "CONTROL_PLANE_ADMIN_EMAILS",
-        "staff@example.com",
-    )
-
+async def test_control_plane_denies_authenticated_customer():
     email = f"customer-{uuid.uuid4().hex[:12]}@example.com"
 
     transport = ASGITransport(app=app)
@@ -68,22 +62,16 @@ async def test_control_plane_denies_authenticated_customer(
     ) as client:
         await authenticate(client, email)
 
-        response = await client.get("/control-plane/me")
+        response = await client.get("/control/v1/me")
+        legacy_response = await client.get("/control-plane/me")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
+    assert legacy_response.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_control_plane_allows_configured_staff(
-    monkeypatch,
-):
+async def test_control_plane_allows_authenticated_staff():
     email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
-
-    monkeypatch.setattr(
-        settings,
-        "CONTROL_PLANE_ADMIN_EMAILS",
-        f"other@example.com, {email.upper()}",
-    )
 
     transport = ASGITransport(app=app)
 
@@ -91,9 +79,9 @@ async def test_control_plane_allows_configured_staff(
         transport=transport,
         base_url="http://test",
     ) as client:
-        await authenticate(client, email)
+        await authenticate_staff(client, email)
 
-        response = await client.get("/control-plane/me")
+        response = await client.get("/control/v1/me")
 
     assert response.status_code == 200
 
@@ -101,19 +89,11 @@ async def test_control_plane_allows_configured_staff(
 
     assert body["authenticated"] is True
     assert body["is_control_plane_admin"] is True
-    assert body["user"]["email"] == email
+    assert body["staff"]["email"] == email
 
 
 @pytest.mark.asyncio
-async def test_control_plane_denies_everyone_when_allowlist_empty(
-    monkeypatch,
-):
-    monkeypatch.setattr(
-        settings,
-        "CONTROL_PLANE_ADMIN_EMAILS",
-        "",
-    )
-
+async def test_control_plane_denies_suspended_staff():
     email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
 
     transport = ASGITransport(app=app)
@@ -122,24 +102,16 @@ async def test_control_plane_denies_everyone_when_allowlist_empty(
         transport=transport,
         base_url="http://test",
     ) as client:
-        await authenticate(client, email)
+        await authenticate_staff(client, email, status=AdminUserStatus.SUSPENDED)
 
-        response = await client.get("/control-plane/me")
+        response = await client.get("/control/v1/me")
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_entitlement_override_creation_returns_404_for_missing_workspace(
-    monkeypatch,
-):
+async def test_entitlement_override_creation_returns_404_for_missing_workspace():
     email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
-
-    monkeypatch.setattr(
-        settings,
-        "CONTROL_PLANE_ADMIN_EMAILS",
-        email,
-    )
 
     transport = ASGITransport(app=app)
 
@@ -147,10 +119,10 @@ async def test_entitlement_override_creation_returns_404_for_missing_workspace(
         transport=transport,
         base_url="http://test",
     ) as client:
-        await authenticate(client, email)
+        await authenticate_staff(client, email)
 
         response = await client.post(
-            "/control-plane/workspaces/ws_missing/entitlement-overrides",
+            "/control/v1/workspaces/ws_missing/entitlement-overrides",
             json={
                 "entitlement_key": "documents.send.monthly_limit",
                 "override_value": 10,

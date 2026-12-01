@@ -3,10 +3,9 @@ import uuid
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.core.config import settings
 from app.core.database import get_db
 from app.main import app
-from tests.helpers import login_code_for
+from tests.helpers import authenticate_staff, login_code_for
 
 
 async def authenticate(
@@ -142,15 +141,7 @@ async def test_background_operations_requires_authentication():
 
 
 @pytest.mark.asyncio
-async def test_background_operations_denies_authenticated_customer(
-    monkeypatch,
-):
-    monkeypatch.setattr(
-        settings,
-        "CONTROL_PLANE_ADMIN_EMAILS",
-        "staff@example.com",
-    )
-
+async def test_background_operations_denies_authenticated_customer():
     email = f"customer-{uuid.uuid4().hex[:12]}@example.com"
 
     transport = ASGITransport(app=app)
@@ -162,24 +153,17 @@ async def test_background_operations_denies_authenticated_customer(
         await authenticate(client, email)
 
         response = await client.get(
-            "/control-plane/operations/background",
+            "/control/v1/operations/background",
         )
 
-    assert response.status_code == 403
+    assert response.status_code == 401
 
 
 @pytest.mark.asyncio
 async def test_background_operations_returns_diagnostics_for_admin(
-    monkeypatch,
     db_session,
 ):
     email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
-
-    monkeypatch.setattr(
-        settings,
-        "CONTROL_PLANE_ADMIN_EMAILS",
-        email,
-    )
 
     async def override_db():
         yield db_session
@@ -193,10 +177,10 @@ async def test_background_operations_returns_diagnostics_for_admin(
             transport=transport,
             base_url="http://test",
         ) as client:
-            await authenticate(client, email)
+            await authenticate_staff(client, email, db=db_session)
 
             response = await client.get(
-                "/control-plane/operations/background",
+                "/control/v1/operations/background",
             )
 
         assert response.status_code == 200

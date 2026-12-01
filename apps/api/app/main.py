@@ -111,7 +111,17 @@ app.include_router(recurring_invoices_router)
 app.include_router(activation_router)
 app.include_router(analytics_router)
 
-app.include_router(control_plane_router)
+# Canonical API boundary: independent staff session, no customer auth fallback.
+app.include_router(control_plane_router, prefix="/control/v1")
+
+# Temporary compatibility alias for the current analytics UI. It is protected
+# by the exact same staff-session dependency and omitted from OpenAPI. Remove
+# after the frontend moves to /api/control/v1 and the dedicated route group.
+app.include_router(
+    control_plane_router,
+    prefix="/control-plane",
+    include_in_schema=False,
+)
 
 
 @app.get("/health", tags=["System"])
