@@ -29,4 +29,5 @@ import app.domains.security.models
 import app.domains.sharing.models
 import app.domains.sharing.secret_models
 import app.domains.workspaces.models
-import app.integrations.email_models  # noqa: F401
+import app.integrations.email_models
+import app.jobs.heartbeat_models  # noqa: F401

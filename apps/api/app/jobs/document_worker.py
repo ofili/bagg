@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import random
@@ -27,6 +28,7 @@ from app.domains.documents.schemas import (
     QuoteDocument,
     ReceiptDocument,
 )
+from app.jobs.heartbeat import safe_record_heartbeat
 
 logger = logging.getLogger("bagg.document-worker")
 
@@ -184,11 +186,7 @@ async def record_failure(
             with_for_update=True,
         )
 
-        if (
-            job is None
-            or job.status != "processing"
-            or job.claim_token != claim_token
-        ):
+        if job is None or job.status != "processing" or job.claim_token != claim_token:
             return
 
         job.last_error_code = error_code[:100]
@@ -227,11 +225,7 @@ async def record_success(
             with_for_update=True,
         )
 
-        if (
-            job is None
-            or job.status != "processing"
-            or job.claim_token != claim_token
-        ):
+        if job is None or job.status != "processing" or job.claim_token != claim_token:
             return
 
         job.status = "succeeded"
@@ -304,6 +298,16 @@ async def process_job(claim: ClaimedDocumentJob) -> None:
             artifact.id,
         )
 
+        await safe_record_heartbeat(
+            worker_name="document",
+            worker_id=WORKER_ID,
+            successful=True,
+            metadata={
+                "last_job_id": job_id,
+                "document_type": identity.document_type,
+            },
+        )
+
         logger.info(
             "Document artifact generated",
             extra={
@@ -335,6 +339,13 @@ async def process_job(claim: ClaimedDocumentJob) -> None:
             error_code=error_code,
         )
 
+        await safe_record_heartbeat(
+            worker_name="document",
+            worker_id=WORKER_ID,
+            error_code=error_code,
+            metadata={"last_failed_job_id": job_id},
+        )
+
 
 async def _process_claim_safely(claim: ClaimedDocumentJob) -> None:
     """Keep one unexpected job exception from aborting the rest of a batch."""
@@ -363,14 +374,11 @@ async def run_worker(stop_event: asyncio.Event) -> None:
         claims = await claim_batch()
 
         if not claims:
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
                     stop_event.wait(),
                     timeout=settings.DOCUMENT_WORKER_POLL_SECONDS,
                 )
-            except TimeoutError:
-                pass
-
             continue
 
         logger.info(
@@ -407,6 +415,29 @@ def install_shutdown_handlers(
                 )
 
 
+async def heartbeat_loop(stop_event: asyncio.Event) -> None:
+    """Keep process liveness visible even while document jobs are running."""
+
+    interval = max(5, settings.SCHEDULER_HEARTBEAT_SECONDS)
+
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(
+                stop_event.wait(),
+                timeout=interval,
+            )
+        except TimeoutError:
+            await safe_record_heartbeat(
+                worker_name="document",
+                worker_id=WORKER_ID,
+                status="healthy",
+                metadata={
+                    "poll_seconds": settings.DOCUMENT_WORKER_POLL_SECONDS,
+                    "batch_size": settings.DOCUMENT_WORKER_BATCH_SIZE,
+                },
+            )
+
+
 async def main() -> None:
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -421,6 +452,18 @@ async def main() -> None:
             "batch_size": settings.DOCUMENT_WORKER_BATCH_SIZE,
             "lease_seconds": settings.DOCUMENT_WORKER_LEASE_SECONDS,
         },
+    )
+
+    await safe_record_heartbeat(
+        worker_name="document",
+        worker_id=WORKER_ID,
+        status="starting",
+        metadata={"process": "document_worker"},
+    )
+
+    heartbeat_task = asyncio.create_task(
+        heartbeat_loop(stop_event),
+        name="bagg-document-heartbeat",
     )
 
     try:
@@ -438,9 +481,24 @@ async def main() -> None:
             "Document worker terminated after an unexpected error",
             extra={"worker_id": WORKER_ID},
         )
+        await safe_record_heartbeat(
+            worker_name="document",
+            worker_id=WORKER_ID,
+            status="failed",
+            error_code="document_worker_terminated",
+        )
         raise
 
     finally:
+        stop_event.set()
+        await heartbeat_task
+
+        await safe_record_heartbeat(
+            worker_name="document",
+            worker_id=WORKER_ID,
+            status="stopping",
+        )
+
         logger.info(
             "Disposing document worker database engine",
             extra={"worker_id": WORKER_ID},

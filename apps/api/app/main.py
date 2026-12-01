@@ -1,8 +1,11 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.models
 from app.core.config import settings
+from app.core.database import get_db
 from app.core.middleware import (
     RequestTracingMiddleware,
     SecurityHeadersMiddleware,
@@ -111,12 +114,43 @@ app.include_router(control_plane_router)
 
 @app.get("/health", tags=["System"])
 async def health_check():
-    """Service health check endpoint."""
+    """Backward-compatible liveness endpoint."""
 
     return {
         "status": "healthy",
         "environment": settings.ENVIRONMENT,
         "version": "0.1.0",
+    }
+
+
+@app.get("/health/live", tags=["System"])
+async def health_live():
+    """Indicate that the API process is running."""
+
+    return {
+        "status": "alive",
+    }
+
+
+@app.get("/health/ready", tags=["System"])
+async def health_ready(
+    db: AsyncSession = Depends(get_db),
+):
+    """Check whether the API can reach its primary database."""
+
+    from fastapi import HTTPException, status
+
+    try:
+        await db.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database unavailable.",
+        ) from exc
+
+    return {
+        "status": "ready",
+        "database": "available",
     }
 
 

@@ -7,9 +7,13 @@ document-generation queues; those remain owned by their dedicated workers.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import os
 import signal
+import socket
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
@@ -24,8 +28,11 @@ from app.domains.recurring_invoices.worker import (
     run_recurring_invoice_worker,
 )
 from app.domains.reminders.service import process_due_reminders
+from app.jobs.heartbeat import safe_record_heartbeat
 
 logger = logging.getLogger("bagg-scheduler")
+
+WORKER_ID = f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
 
 TaskCallable = Callable[[], Awaitable[object]]
 
@@ -178,6 +185,13 @@ async def _run_task(task: ScheduledTask) -> None:
             },
         )
 
+        await safe_record_heartbeat(
+            worker_name="scheduler",
+            worker_id=WORKER_ID,
+            successful=True,
+            metadata={"last_task": task.name},
+        )
+
     except asyncio.CancelledError:
         logger.info(
             "Scheduled task cancelled",
@@ -193,6 +207,13 @@ async def _run_task(task: ScheduledTask) -> None:
                 "duration_ms": round((time.monotonic() - started) * 1000),
                 "error_type": type(exc).__name__,
             },
+        )
+
+        await safe_record_heartbeat(
+            worker_name="scheduler",
+            worker_id=WORKER_ID,
+            error_code=f"task_{task.name}_{type(exc).__name__}",
+            metadata={"last_failed_task": task.name},
         )
 
 
@@ -217,18 +238,22 @@ async def run_scheduler(
     while not stop_event.is_set() and leadership is None:
         try:
             leadership = await acquire_leadership()
+
+            await safe_record_heartbeat(
+                worker_name="scheduler",
+                worker_id=WORKER_ID,
+                status="healthy",
+                metadata={"leader": True, "task_count": len(registered_tasks)},
+            )
         except Exception:
             logger.exception("Could not acquire scheduler leadership")
 
         if leadership is None and not stop_event.is_set():
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
                     stop_event.wait(),
                     timeout=max(1, settings.SCHEDULER_LEADER_RETRY_SECONDS),
                 )
-            except TimeoutError:
-                pass
-
     if leadership is None:
         return
 
@@ -287,9 +312,22 @@ async def run_scheduler(
             if now >= next_heartbeat:
                 try:
                     await verify_leadership(leadership)
+                    await safe_record_heartbeat(
+                        worker_name="scheduler",
+                        worker_id=WORKER_ID,
+                        status="healthy",
+                        metadata={"leader": True},
+                    )
                 except Exception:
                     logger.exception(
                         "Scheduler leadership connection lost; stopping scheduler"
+                    )
+
+                    await safe_record_heartbeat(
+                        worker_name="scheduler",
+                        worker_id=WORKER_ID,
+                        status="failed",
+                        error_code="scheduler_leadership_lost",
                     )
                     break
 
@@ -305,11 +343,8 @@ async def run_scheduler(
                 ),
             )
 
-            try:
+            with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop_event.wait(), timeout=timeout)
-            except TimeoutError:
-                pass
-
     finally:
         logger.info("Scheduler stopping; waiting for active tasks")
 
@@ -328,7 +363,7 @@ def install_shutdown_handlers(
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
             loop.add_signal_handler(sig, stop_event.set)
-        except (NotImplementedError, RuntimeError):
+        except RuntimeError:
             try:
                 signal.signal(
                     sig,
@@ -346,9 +381,21 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
     install_shutdown_handlers(loop, stop_event)
 
+    await safe_record_heartbeat(
+        worker_name="scheduler",
+        worker_id=WORKER_ID,
+        status="starting",
+        metadata={"process": "scheduler"},
+    )
+
     try:
         await run_scheduler(stop_event)
     finally:
+        await safe_record_heartbeat(
+            worker_name="scheduler",
+            worker_id=WORKER_ID,
+            status="stopping",
+        )
         await engine.dispose()
 
 

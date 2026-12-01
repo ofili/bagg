@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 import random
+import signal
 import socket
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,7 @@ from app.integrations.email_models import (
 from app.integrations.email_outbox import (
     decrypt_email_payload,
 )
+from app.jobs.heartbeat import safe_record_heartbeat
 
 logger = logging.getLogger("bagg-worker")
 
@@ -365,9 +367,7 @@ async def _reconcile_reminder_email(
 
     elif terminal_failure:
         reminder.status = "failed"
-        reminder.error_message = (
-            message.last_error_code or "email_delivery_failed"
-        )
+        reminder.error_message = message.last_error_code or "email_delivery_failed"
 
     else:
         # Retryable or ambiguous provider outcomes remain queued. The outbox
@@ -397,10 +397,7 @@ async def record_result(
         # A cancel/supersede may have won the race, or another worker may
         # now own the message. Terminal states are immutable, so a late or
         # duplicate provider result must not rewrite history.
-        if (
-            message.status != "processing"
-            or message.locked_by != WORKER_ID
-        ):
+        if message.status != "processing" or message.locked_by != WORKER_ID:
             logger.debug(
                 "Ignoring stale email result",
                 extra={
@@ -444,9 +441,7 @@ async def record_result(
             message.status = "failed"
             message.failed_at = now
             message.encrypted_payload = None
-            message.last_error_code = (
-                result.error_code or "maximum_attempts_exceeded"
-            )
+            message.last_error_code = result.error_code or "maximum_attempts_exceeded"
             terminal_failure = True
 
         else:
@@ -566,10 +561,7 @@ async def process_message(message_id: str):
                     with_for_update=True,
                 )
 
-                if (
-                    current_message is None
-                    or current_message.status != "processing"
-                ):
+                if current_message is None or current_message.status != "processing":
                     return
 
                 valid = await is_current_otp(
@@ -596,10 +588,7 @@ async def process_message(message_id: str):
                     with_for_update=True,
                 )
 
-                if (
-                    current_message is None
-                    or current_message.status != "processing"
-                ):
+                if current_message is None or current_message.status != "processing":
                     return
 
                 if current_message.provider is None:
@@ -644,6 +633,15 @@ async def process_message(message_id: str):
             extra={"message_id": message_id},
         )
 
+        await safe_record_heartbeat(
+            worker_name="email",
+            worker_id=WORKER_ID,
+            error_code="email_message_processing_error",
+            metadata={"last_failed_message_id": message_id},
+        )
+
+        return False
+
     finally:
         if lock_connection is not None:
             await release_delivery_lock(
@@ -651,30 +649,141 @@ async def process_message(message_id: str):
                 recipient,
             )
 
+    return True
+
+
+def install_shutdown_handlers(
+    loop: asyncio.AbstractEventLoop,
+    stop_event: asyncio.Event,
+) -> None:
+    """Install SIGINT/SIGTERM handlers with a Windows-compatible fallback."""
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+
+        except RuntimeError:
+            try:
+                signal.signal(
+                    sig,
+                    lambda *_: loop.call_soon_threadsafe(stop_event.set),
+                )
+            except (OSError, ValueError):
+                logger.warning(
+                    "Could not install email worker signal handler",
+                    extra={"signal": sig.name},
+                )
+
+
+async def heartbeat_loop(stop_event: asyncio.Event) -> None:
+    """Persist process liveness independently of email queue activity."""
+
+    interval = max(5, settings.SCHEDULER_HEARTBEAT_SECONDS)
+
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(
+                stop_event.wait(),
+                timeout=interval,
+            )
+        except TimeoutError:
+            await safe_record_heartbeat(
+                worker_name="email",
+                worker_id=WORKER_ID,
+                status="healthy",
+                metadata={
+                    "poll_seconds": settings.EMAIL_WORKER_POLL_SECONDS,
+                    "batch_size": settings.EMAIL_WORKER_BATCH_SIZE,
+                },
+            )
+
 
 async def main():
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+
+    install_shutdown_handlers(loop, stop_event)
+
     logger.info(
         "Bagg email worker started",
         extra={"worker_id": WORKER_ID},
     )
 
-    while True:
-        try:
-            message_ids = await claim_batch()
+    await safe_record_heartbeat(
+        worker_name="email",
+        worker_id=WORKER_ID,
+        status="starting",
+        metadata={"process": "email_worker"},
+    )
 
-            if not message_ids:
-                await asyncio.sleep(settings.EMAIL_WORKER_POLL_SECONDS)
-                continue
+    heartbeat_task = asyncio.create_task(
+        heartbeat_loop(stop_event),
+        name="bagg-email-heartbeat",
+    )
 
-            for message_id in message_ids:
-                await process_message(message_id)
+    try:
+        while not stop_event.is_set():
+            try:
+                message_ids = await claim_batch()
 
-        except asyncio.CancelledError:
-            raise
+                if not message_ids:
+                    try:
+                        await asyncio.wait_for(
+                            stop_event.wait(),
+                            timeout=settings.EMAIL_WORKER_POLL_SECONDS,
+                        )
+                    except TimeoutError:
+                        pass
 
-        except Exception:
-            logger.exception("Email worker loop failed")
-            await asyncio.sleep(5)
+                    continue
+
+                for message_id in message_ids:
+                    processed = await process_message(message_id)
+
+                    if processed is True:
+                        await safe_record_heartbeat(
+                            worker_name="email",
+                            worker_id=WORKER_ID,
+                            successful=True,
+                            metadata={"last_message_id": message_id},
+                        )
+
+            except asyncio.CancelledError:
+                raise
+
+            except Exception as exc:
+                logger.exception("Email worker loop failed")
+
+                await safe_record_heartbeat(
+                    worker_name="email",
+                    worker_id=WORKER_ID,
+                    error_code=f"email_worker_{type(exc).__name__}",
+                )
+
+                try:
+                    await asyncio.wait_for(
+                        stop_event.wait(),
+                        timeout=5,
+                    )
+                except TimeoutError:
+                    pass
+
+    finally:
+        stop_event.set()
+        await heartbeat_task
+
+        await safe_record_heartbeat(
+            worker_name="email",
+            worker_id=WORKER_ID,
+            status="stopping",
+        )
+
+        await engine.dispose()
+
+        logger.info(
+            "Bagg email worker stopped",
+            extra={"worker_id": WORKER_ID},
+        )
 
 
 import logging

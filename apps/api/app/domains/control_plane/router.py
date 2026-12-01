@@ -19,6 +19,7 @@ from app.domains.entitlements.service import (
     list_entitlement_overrides,
     revoke_entitlement_override,
 )
+from app.jobs.observability import get_background_operations
 
 router = APIRouter(
     prefix="/control-plane",
@@ -46,6 +47,17 @@ def analytics_filters(
         "plan_code": plan_code,
         "acquisition_source": acquisition_source,
     }
+
+
+@router.get("/operations/background")
+async def background_operations(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_control_plane_admin),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    return await get_background_operations(db)
 
 
 @router.get("/me")
@@ -299,9 +311,7 @@ async def create_workspace_entitlement_override(
         status_code = (
             404
             if detail == "Workspace not found."
-            else 409
-            if detail.startswith("An active override already exists")
-            else 422
+            else 409 if detail.startswith("An active override already exists") else 422
         )
         raise HTTPException(
             status_code=status_code,
