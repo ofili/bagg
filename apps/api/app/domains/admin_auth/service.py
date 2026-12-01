@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from pydantic import EmailStr, TypeAdapter, ValidationError
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domains.admin_auth.models import AdminUser, AdminUserStatus
+from app.domains.admin_auth.repository import AdminUserRepository
+
+
+_email_adapter = TypeAdapter(EmailStr)
+
+
+class AdminAuthError(Exception):
+    def __init__(self, message: str, status_code: int = 400):
+        self.message = message
+        self.status_code = status_code
+        super().__init__(message)
+
+
+class AdminUserService:
+    """Staff identity lifecycle, separate from customer authentication."""
+
+    def __init__(self, db: AsyncSession):
+        self.db = db
+        self.repository = AdminUserRepository(db)
+
+    @staticmethod
+    def normalize_email(email: str) -> str:
+        if not isinstance(email, str) or not email.strip():
+            raise AdminAuthError("A valid staff email address is required.")
+        try:
+            return str(_email_adapter.validate_python(email.strip().casefold())).casefold()
+        except ValidationError as exc:
+            raise AdminAuthError("A valid staff email address is required.") from exc
+
+    @staticmethod
+    def _normalize_name(full_name: str) -> str:
+        if not isinstance(full_name, str) or not full_name.strip():
+            raise AdminAuthError("Staff full name is required.")
+        value = full_name.strip()
+        if len(value) > 120:
+            raise AdminAuthError("Staff full name must be 120 characters or fewer.")
+        return value
+
+    async def provision_staff_user(
+        self,
+        *,
+        email: str,
+        full_name: str,
+        invited_by_admin_id: str | None,
+    ) -> AdminUser:
+        """Provision an invitation; public self-registration is not supported.
+
+        The only inviter-less provisioning is the explicit first-staff bootstrap.
+        Subsequent invitations must be issued by an active staff principal.
+        """
+        clean_email = self.normalize_email(email)
+        clean_name = self._normalize_name(full_name)
+
+        try:
+            if invited_by_admin_id is None:
+                if await self.repository.count() != 0:
+                    raise AdminAuthError(
+                        "Bootstrap provisioning is disabled after the first staff identity.",
+                        403,
+                    )
+            else:
+                inviter = await self.repository.get_active(invited_by_admin_id)
+                if inviter is None:
+                    raise AdminAuthError(
+                        "Only an active staff member can invite another staff member.",
+                        403,
+                    )
+
+            if await self.repository.get_by_email(clean_email) is not None:
+                raise AdminAuthError(
+                    "A staff identity already exists for this email address.",
+                    409,
+                )
+
+            admin_user = AdminUser(
+                email=clean_email,
+                full_name=clean_name,
+                status=AdminUserStatus.INVITED,
+                invited_by_admin_id=invited_by_admin_id,
+            )
+            await self.repository.add(admin_user)
+            await self.db.commit()
+            await self.db.refresh(admin_user)
+            return admin_user
+
+        except IntegrityError as exc:
+            await self.db.rollback()
+            raise AdminAuthError(
+                "A staff identity already exists for this email address.",
+                409,
+            ) from exc
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def begin_activation(self, admin_user_id: str) -> AdminUser:
+        """Called only after CTRL-AUTH-001 verifies the staff invitation."""
+        admin_user = await self._get_locked_admin(admin_user_id)
+        if admin_user.status != AdminUserStatus.INVITED:
+            raise AdminAuthError("Only invited staff identities can begin activation.", 409)
+        admin_user.status = AdminUserStatus.PENDING_ACTIVATION
+        await self.db.commit()
+        await self.db.refresh(admin_user)
+        return admin_user
+
+    async def activate_staff_user(self, admin_user_id: str) -> AdminUser:
+        """Called only after staff credentials and required MFA are established."""
+        admin_user = await self._get_locked_admin(admin_user_id)
+        if admin_user.status != AdminUserStatus.PENDING_ACTIVATION:
+            raise AdminAuthError(
+                "Only staff identities pending activation can be activated.",
+                409,
+            )
+        admin_user.status = AdminUserStatus.ACTIVE
+        admin_user.activated_at = datetime.now(UTC)
+        await self.db.commit()
+        await self.db.refresh(admin_user)
+        return admin_user
+
+    async def suspend_staff_user(self, admin_user_id: str) -> AdminUser:
+        admin_user = await self._get_locked_admin(admin_user_id)
+        if admin_user.status != AdminUserStatus.ACTIVE:
+            raise AdminAuthError("Only active staff identities can be suspended.", 409)
+        admin_user.status = AdminUserStatus.SUSPENDED
+        admin_user.suspended_at = datetime.now(UTC)
+        await self.db.commit()
+        await self.db.refresh(admin_user)
+        return admin_user
+
+    async def reactivate_staff_user(self, admin_user_id: str) -> AdminUser:
+        admin_user = await self._get_locked_admin(admin_user_id)
+        if admin_user.status != AdminUserStatus.SUSPENDED:
+            raise AdminAuthError("Only suspended staff identities can be reactivated.", 409)
+        admin_user.status = AdminUserStatus.ACTIVE
+        await self.db.commit()
+        await self.db.refresh(admin_user)
+        return admin_user
+
+    async def disable_staff_user(self, admin_user_id: str) -> AdminUser:
+        admin_user = await self._get_locked_admin(admin_user_id)
+        if admin_user.status == AdminUserStatus.DISABLED:
+            raise AdminAuthError("Staff identity is already disabled.", 409)
+        admin_user.status = AdminUserStatus.DISABLED
+        admin_user.disabled_at = datetime.now(UTC)
+        await self.db.commit()
+        await self.db.refresh(admin_user)
+        return admin_user
+
+    async def get_active_principal(self, admin_user_id: str) -> AdminUser:
+        admin_user = await self.repository.get_active(admin_user_id)
+        if admin_user is None:
+            raise AdminAuthError("Active staff identity not found.", 401)
+        return admin_user
+
+    async def _get_locked_admin(self, admin_user_id: str) -> AdminUser:
+        admin_user = await self.repository.get_by_id(admin_user_id, for_update=True)
+        if admin_user is None:
+            raise AdminAuthError("Staff identity not found.", 404)
+        return admin_user
