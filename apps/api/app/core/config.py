@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     INTERNAL_JOB_TOKEN: str | None = None
     EMAIL_ENCRYPTION_KEY: str | None = None
     SHARE_TOKEN_ENCRYPTION_KEY: str | None = None
+    ADMIN_MFA_ENCRYPTION_KEY: str | None = None
     EMAIL_WORKER_POLL_SECONDS: int = 2
     EMAIL_WORKER_BATCH_SIZE: int = 10
     EMAIL_WORKER_LEASE_SECONDS: int = 120
@@ -170,9 +171,18 @@ class Settings(BaseSettings):
             raise ValueError(
                 "SHARE_TOKEN_ENCRYPTION_KEY must be different from EMAIL_ENCRYPTION_KEY"
             )
+        if not self.ADMIN_MFA_ENCRYPTION_KEY:
+            raise ValueError("ADMIN_MFA_ENCRYPTION_KEY is required in production")
+        if self.ADMIN_MFA_ENCRYPTION_KEY in {
+            self.EMAIL_ENCRYPTION_KEY,
+            self.SHARE_TOKEN_ENCRYPTION_KEY,
+        }:
+            raise ValueError(
+                "ADMIN_MFA_ENCRYPTION_KEY must be distinct from other encryption keys"
+            )
         return self
 
-    @field_validator("EMAIL_ENCRYPTION_KEY")
+    @field_validator("EMAIL_ENCRYPTION_KEY", "ADMIN_MFA_ENCRYPTION_KEY")
     @staticmethod
     def validate_email_encryption_key(value: str | None) -> str | None:
         if not value:
@@ -181,10 +191,10 @@ class Settings(BaseSettings):
         try:
             decoded = base64.urlsafe_b64decode(value.encode("ascii"))
         except (ValueError, binascii.Error) as exc:
-            raise ValueError("EMAIL_ENCRYPTION_KEY must be URL-safe base64") from exc
+            raise ValueError("Encryption keys must be URL-safe base64") from exc
 
         if len(decoded) != 32:
-            raise ValueError("EMAIL_ENCRYPTION_KEY must decode to exactly 32 bytes")
+            raise ValueError("Encryption keys must decode to exactly 32 bytes")
 
         return value
 

@@ -15,6 +15,7 @@ from app.domains.activation.router import (
     activation_router,
     analytics_router,
 )
+from app.domains.admin_auth.router import router as admin_auth_router
 from app.domains.auth.router import router as auth_router
 from app.domains.billing.router import router as billing_router
 from app.domains.clients.router import router as clients_router
@@ -78,6 +79,7 @@ app.add_middleware(
 # Register domain routers.
 
 app.include_router(auth_router)
+app.include_router(admin_auth_router)
 app.include_router(workspaces_router)
 app.include_router(onboarding_router)
 

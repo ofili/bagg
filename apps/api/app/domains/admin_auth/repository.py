@@ -1,12 +1,23 @@
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
+
+# A fixed PostgreSQL advisory-lock key reserved for first-staff bootstrap.
+# Transaction-scoped: released automatically on commit or rollback.
+_FIRST_STAFF_BOOTSTRAP_LOCK_KEY = 0x4241474749414D
 
 
 class AdminUserRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
+
+    async def lock_first_staff_bootstrap(self) -> None:
+        """Serialize all inviter-less provisioning attempts across API processes."""
+        await self.db.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": _FIRST_STAFF_BOOTSTRAP_LOCK_KEY},
+        )
 
     async def get_by_id(
         self,

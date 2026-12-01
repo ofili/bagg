@@ -3,12 +3,13 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domains.admin_auth.auth_models import AdminMfaCredential, AdminSession
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
 from app.domains.admin_auth.repository import AdminUserRepository
-
 
 _email_adapter = TypeAdapter(EmailStr)
 
@@ -62,6 +63,9 @@ class AdminUserService:
 
         try:
             if invited_by_admin_id is None:
+                # The count check alone is racy: two bootstrap processes could
+                # both observe zero staff. Serialize them at the database level.
+                await self.repository.lock_first_staff_bootstrap()
                 if await self.repository.count() != 0:
                     raise AdminAuthError(
                         "Bootstrap provisioning is disabled after the first staff identity.",
@@ -120,6 +124,14 @@ class AdminUserService:
                 "Only staff identities pending activation can be activated.",
                 409,
             )
+        mfa_result = await self.db.execute(
+            select(AdminMfaCredential).where(
+                AdminMfaCredential.admin_user_id == admin_user_id,
+                AdminMfaCredential.verified_at.is_not(None),
+            )
+        )
+        if mfa_result.scalar_one_or_none() is None:
+            raise AdminAuthError("Staff MFA must be verified before activation.", 409)
         admin_user.status = AdminUserStatus.ACTIVE
         admin_user.activated_at = datetime.now(UTC)
         await self.db.commit()
@@ -130,8 +142,14 @@ class AdminUserService:
         admin_user = await self._get_locked_admin(admin_user_id)
         if admin_user.status != AdminUserStatus.ACTIVE:
             raise AdminAuthError("Only active staff identities can be suspended.", 409)
+        now = datetime.now(UTC)
         admin_user.status = AdminUserStatus.SUSPENDED
-        admin_user.suspended_at = datetime.now(UTC)
+        admin_user.suspended_at = now
+        await self.db.execute(
+            update(AdminSession)
+            .where(AdminSession.admin_user_id == admin_user_id, AdminSession.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
         await self.db.commit()
         await self.db.refresh(admin_user)
         return admin_user
@@ -149,8 +167,14 @@ class AdminUserService:
         admin_user = await self._get_locked_admin(admin_user_id)
         if admin_user.status == AdminUserStatus.DISABLED:
             raise AdminAuthError("Staff identity is already disabled.", 409)
+        now = datetime.now(UTC)
         admin_user.status = AdminUserStatus.DISABLED
-        admin_user.disabled_at = datetime.now(UTC)
+        admin_user.disabled_at = now
+        await self.db.execute(
+            update(AdminSession)
+            .where(AdminSession.admin_user_id == admin_user_id, AdminSession.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
         await self.db.commit()
         await self.db.refresh(admin_user)
         return admin_user
