@@ -73,6 +73,7 @@ export const metadata: Metadata = {
   manifest: '/manifest.json',
 
   icons: {
+    icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
     apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }],
   },
 
@@ -110,7 +111,6 @@ export default function RootLayout({
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
-        <title>Bagg | Invoice like a pro</title>
       </head>
 
       <body className="min-h-dvh bg-cream font-sans text-text antialiased selection:bg-sun">

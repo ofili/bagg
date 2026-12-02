@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import { KeyRound, ShieldCheck } from 'lucide-react';
 
 type ActivationStart = {
@@ -13,7 +13,7 @@ type ActivationStart = {
 
 function apiError(body: unknown, fallback: string) {
   if (body && typeof body === 'object' && 'detail' in body) {
-    const detail = (body as { detail?: unknown }).detail;
+    const {detail} = body as { detail?: unknown };
 
     if (typeof detail === 'string') {
       return detail;
@@ -25,9 +25,17 @@ function apiError(body: unknown, fallback: string) {
 
 export default function ControlPlaneActivationPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const [invitationToken, setInvitationToken] = useState('');
+    const [queryReady, setQueryReady] = useState(false);
 
-  const invitationToken = searchParams.get('token') || '';
+    useEffect(() => {
+    const token = new URLSearchParams(
+        window.location.search,
+    ).get('token') || '';
+
+    setInvitationToken(token);
+    setQueryReady(true);
+    }, []);
 
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
@@ -152,6 +160,16 @@ export default function ControlPlaneActivationPage() {
       setBusy(false);
     }
   }
+
+  if (!queryReady) {
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-[#fff8ee] px-4 py-10 text-[#2b1405]">
+      <p className="text-sm font-semibold">
+        Checking invitation…
+      </p>
+    </main>
+  );
+}
 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-[#fff8ee] px-4 py-10 text-[#2b1405]">

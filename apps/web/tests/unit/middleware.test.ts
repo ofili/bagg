@@ -5,7 +5,7 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
 
-import { config, middleware } from '@/middleware';
+import { config, proxy } from '@/proxy';
 import { CREATE_ITEMS, MONEY_TABS, NAV_ITEMS } from '@/components/mobile/navItems';
 
 const ORIGIN = 'https://app.bagg.test';
@@ -25,7 +25,7 @@ const passesThrough = (response: Response) => response.headers.get('x-middleware
 
 describe('signed-out visitors', () => {
   it('are sent to /login and returned to where they were going', () => {
-    const response = middleware(request('/invoices/abc?tab=payments'));
+    const response = proxy(request('/invoices/abc?tab=payments'));
     const target = redirectTarget(response)!;
 
     expect(response.status).toBe(307);
@@ -44,7 +44,7 @@ describe('signed-out visitors', () => {
     ];
 
     for (const href of linked) {
-      const target = redirectTarget(middleware(request(href)));
+      const target = redirectTarget(proxy(request(href)));
       expect(target?.pathname, href).toBe('/login');
     }
   });
@@ -55,19 +55,34 @@ describe('signed-out visitors', () => {
     const appDir = path.resolve(__dirname, '../../src/app/(app)');
     const sections = fs
       .readdirSync(appDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
+      .filter(
+        (entry) =>
+          entry.isDirectory() &&
+          // This one is retired: it 308s to the staff surface, which has its
+          // own cookie gate (checked below).
+          entry.name !== 'control-plane',
+      )
       .map((entry) => `/${entry.name}`);
 
     expect(sections.length).toBeGreaterThan(5);
 
     for (const section of sections) {
-      const target = redirectTarget(middleware(request(section)));
+      const target = redirectTarget(proxy(request(section)));
       expect(target?.pathname, `${section} is reachable without signing in`).toBe('/login');
     }
+
+    // The old customer control-plane route hands over to the staff surface,
+    // where a missing staff cookie redirects again to /control/login.
+    expect(redirectTarget(proxy(request('/control-plane')))?.pathname).toBe(
+      '/control/analytics',
+    );
+    expect(redirectTarget(proxy(request('/control/analytics')))?.pathname).toBe(
+      '/control/login',
+    );
   });
 
   it('are sent to /login from onboarding too, with nowhere to return to', () => {
-    const target = redirectTarget(middleware(request('/onboarding')))!;
+    const target = redirectTarget(proxy(request('/onboarding')))!;
     expect(target.pathname).toBe('/login');
     expect(target.searchParams.has('next')).toBe(false);
   });
@@ -75,25 +90,25 @@ describe('signed-out visitors', () => {
   it.each(['/', '/login', '/signup', '/pricing', '/i/abc123', '/q/abc123', '/r/abc123'])(
     'can still reach %s',
     (route) => {
-      expect(passesThrough(middleware(request(route)))).toBe(true);
+      expect(passesThrough(proxy(request(route)))).toBe(true);
     },
   );
 });
 
 describe('signed-in visitors', () => {
   it('skip the login and signup pages', () => {
-    expect(redirectTarget(middleware(request('/login', true)))?.pathname).toBe('/dashboard');
-    expect(redirectTarget(middleware(request('/signup', true)))?.pathname).toBe('/dashboard');
+    expect(redirectTarget(proxy(request('/login', true)))?.pathname).toBe('/dashboard');
+    expect(redirectTarget(proxy(request('/signup', true)))?.pathname).toBe('/dashboard');
   });
 
   it('can still reach /login when their session was just found to be expired', () => {
     // Otherwise a stale cookie would bounce them away from signing in again.
-    expect(passesThrough(middleware(request('/login?expired=1&next=%2Finvoices', true)))).toBe(true);
+    expect(passesThrough(proxy(request('/login?expired=1&next=%2Finvoices', true)))).toBe(true);
   });
 
   it('can open the app', () => {
     for (const route of ['/dashboard', '/invoices', '/engagements', '/onboarding']) {
-      expect(passesThrough(middleware(request(route, true))), route).toBe(true);
+      expect(passesThrough(proxy(request(route, true))), route).toBe(true);
     }
   });
 });
@@ -104,7 +119,7 @@ describe('every response', () => {
     ['a normal page', request('/pricing')],
     ['an app page', request('/dashboard', true)],
   ])('carries the security headers (%s)', (_label, req) => {
-    const headers = middleware(req).headers;
+    const headers = proxy(req).headers;
 
     expect(headers.get('x-content-type-options')).toBe('nosniff');
     expect(headers.get('x-frame-options')).toBe('SAMEORIGIN');
@@ -132,7 +147,7 @@ describe('matcher', () => {
 
   it('serves the service worker and offline page without a session (they are not protected)', () => {
     for (const route of ['/sw.js', '/offline.html', '/manifest.json']) {
-      expect(passesThrough(middleware(request(route))), route).toBe(true);
+      expect(passesThrough(proxy(request(route))), route).toBe(true);
     }
   });
 });

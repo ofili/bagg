@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Loader2, LogOut, ShieldCheck } from 'lucide-react';
 
+import { BagMark } from '@/components/brand';
+
 type StaffPrincipal = {
   id: string;
   email: string;
@@ -36,7 +38,7 @@ export function ControlPlaneShell({
 
         if (response.status === 401 || response.status === 403) {
           router.replace(
-            `/control/login?next=${encodeURIComponent(
+            `/control/login?reason=expired&next=${encodeURIComponent(
               pathname || '/control/analytics',
             )}`,
           );
@@ -80,14 +82,14 @@ export function ControlPlaneShell({
         cache: 'no-store',
       });
     } finally {
-      router.replace('/control/login');
+      router.replace('/control/login?reason=signed-out');
       router.refresh();
     }
   }
 
   if (checking || !staff) {
     return (
-      <main className="flex min-h-dvh items-center justify-center bg-[#fff8ee] px-6 text-[#2b1405]">
+      <main className="flex min-h-dvh items-center justify-center bg-cream px-6 text-text">
         <div className="flex items-center gap-3 text-sm font-semibold">
           <Loader2
             className="h-5 w-5 animate-spin"
@@ -100,20 +102,18 @@ export function ControlPlaneShell({
   }
 
   return (
-    <div className="min-h-dvh bg-[#fff8ee] text-[#2b1405]">
-      <header className="border-b-2 border-[#2b1405] bg-white">
+    <div className="min-h-dvh bg-cream text-text">
+      <header className="border-b-brut border-ink bg-surface">
         <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link
             href="/control/analytics"
-            className="flex items-center gap-3 font-extrabold tracking-tight"
+            className="flex min-h-11 items-center gap-3 font-extrabold tracking-tight"
           >
-            <span className="flex h-9 w-9 items-center justify-center border-2 border-[#2b1405] bg-[#ff4f8b] text-lg">
-              B
-            </span>
+            <BagMark size={36} />
 
             <span>
               Bagg{' '}
-              <span className="font-medium text-[#6b5642]">
+              <span className="font-medium text-text-soft">
                 Control
               </span>
             </span>
@@ -122,11 +122,11 @@ export function ControlPlaneShell({
           <div className="flex items-center gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-bold">{staff.full_name}</p>
-              <p className="text-xs text-[#6b5642]">{staff.email}</p>
+              <p className="text-xs text-text-soft">{staff.email}</p>
             </div>
 
             <span
-              className="hidden items-center gap-1 border border-[#2b1405] px-2 py-1 text-xs font-bold sm:inline-flex"
+              className="hidden items-center gap-1 border-brut-thin border-ink px-2 py-1 text-xs font-bold sm:inline-flex"
               title="Authenticated staff session"
             >
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -137,7 +137,7 @@ export function ControlPlaneShell({
               type="button"
               onClick={() => void logout()}
               disabled={loggingOut}
-              className="inline-flex min-h-10 items-center gap-2 border-2 border-[#2b1405] bg-[#ffc933] px-3 text-sm font-bold shadow-[3px_3px_0_#2b1405] disabled:opacity-60"
+              className="inline-flex min-h-11 items-center gap-2 rounded-btn border-brut border-ink bg-sun px-3 text-sm font-bold text-on-sun shadow-brut disabled:opacity-60"
             >
               <LogOut className="h-4 w-4" />
               <span className="hidden sm:inline">Sign out</span>
@@ -158,7 +158,7 @@ export function ControlPlaneShell({
                 ? 'page'
                 : undefined
             }
-            className="border-2 border-[#2b1405] bg-[#ff4f8b] px-4 py-2 text-sm font-extrabold shadow-[3px_3px_0_#2b1405]"
+            className="inline-flex min-h-11 items-center rounded-btn border-brut border-ink bg-pink px-4 text-sm font-extrabold text-on-pink shadow-brut"
           >
             Analytics
           </Link>
