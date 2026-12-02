@@ -89,18 +89,8 @@ export function proxy(request: NextRequest) {
       );
     }
 
-    if (
-      pathname === '/control/login' &&
-      staffAuthenticated &&
-      !searchParams.has('force')
-    ) {
-      return applySecurityHeaders(
-        NextResponse.redirect(
-          new URL('/control/analytics', request.url),
-        ),
-      );
-    }
-
+    // Cookie presence is not proof of a valid staff session.
+    // Always allow login so expired sessions can be replaced.
     return applySecurityHeaders(NextResponse.next());
   }
 

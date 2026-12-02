@@ -10,9 +10,20 @@ import { CREATE_ITEMS, MONEY_TABS, NAV_ITEMS } from '@/components/mobile/navItem
 
 const ORIGIN = 'https://app.bagg.test';
 
-function request(pathAndQuery: string, signedIn = false) {
+function request(
+  pathAndQuery: string,
+  signedIn = false,
+  staffSignedIn = false,
+) {
+  const cookies = [
+    signedIn ? 'bagg_session=abc123' : null,
+    staffSignedIn ? 'bagg_admin_session=staff123' : null,
+  ].filter(Boolean);
+
   return new NextRequest(`${ORIGIN}${pathAndQuery}`, {
-    headers: signedIn ? { cookie: 'bagg_session=abc123' } : {},
+    headers: cookies.length
+      ? { cookie: cookies.join('; ') }
+      : {},
   });
 }
 
@@ -113,13 +124,56 @@ describe('signed-in visitors', () => {
   });
 });
 
+describe('staff session boundary', () => {
+  it('allows login with a stale staff cookie', () => {
+    expect(
+      passesThrough(
+        proxy(request('/control/login?reason=expired', false, true)),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not accept a customer session as staff authentication', () => {
+    const response = proxy(
+      request('/control/analytics', true, false),
+    );
+
+    const target = redirectTarget(response)!;
+
+    expect(target.pathname).toBe('/control/login');
+    expect(target.searchParams.get('next')).toBe('/control/analytics');
+  });
+
+  it('allows a staff cookie through to the server-side session check', () => {
+    expect(
+      passesThrough(
+        proxy(request('/control/analytics', false, true)),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not redirect staff away from login based on cookie presence', () => {
+    expect(
+      passesThrough(
+        proxy(request('/control/login', false, true)),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not require a customer cookie to access staff login', () => {
+    expect(
+      passesThrough(proxy(request('/control/login'))),
+    ).toBe(true);
+  });
+});
+
 describe('every response', () => {
   it.each([
     ['a redirect', request('/invoices')],
     ['a normal page', request('/pricing')],
     ['an app page', request('/dashboard', true)],
   ])('carries the security headers (%s)', (_label, req) => {
-    const headers = proxy(req).headers;
+    const {headers} = proxy(req);
 
     expect(headers.get('x-content-type-options')).toBe('nosniff');
     expect(headers.get('x-frame-options')).toBe('SAMEORIGIN');
