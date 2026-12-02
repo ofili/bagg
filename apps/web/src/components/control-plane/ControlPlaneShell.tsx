@@ -6,6 +6,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Loader2, LogOut, ShieldCheck } from 'lucide-react';
 
 import { BagMark } from '@/components/brand';
+import {
+  ControlPlaneApiError,
+  controlPlaneGetJson,
+  controlPlaneRequest,
+} from '@/lib/control-plane-api';
 
 type StaffPrincipal = {
   id: string;
@@ -31,12 +36,20 @@ export function ControlPlaneShell({
 
     async function verifyStaffSession() {
       try {
-        const response = await fetch('/api/control/v1/auth/me', {
-          credentials: 'include',
-          cache: 'no-store',
-        });
+        const principal = await controlPlaneGetJson<StaffPrincipal>(
+          '/auth/me',
+        );
 
-        if (response.status === 401 || response.status === 403) {
+        if (!cancelled) {
+          setStaff(principal);
+        }
+      } catch (error) {
+        if (cancelled) return;
+
+        if (
+          error instanceof ControlPlaneApiError &&
+          (error.status === 401 || error.status === 403)
+        ) {
           router.replace(
             `/control/login?reason=expired&next=${encodeURIComponent(
               pathname || '/control/analytics',
@@ -45,19 +58,7 @@ export function ControlPlaneShell({
           return;
         }
 
-        if (!response.ok) {
-          throw new Error('Staff session could not be verified.');
-        }
-
-        const principal = (await response.json()) as StaffPrincipal;
-
-        if (!cancelled) {
-          setStaff(principal);
-        }
-      } catch {
-        if (!cancelled) {
-          router.replace('/control/login?reason=unavailable');
-        }
+        router.replace('/control/login?reason=unavailable');
       } finally {
         if (!cancelled) {
           setChecking(false);
@@ -76,10 +77,8 @@ export function ControlPlaneShell({
     setLoggingOut(true);
 
     try {
-      await fetch('/api/control/v1/auth/logout', {
+      await controlPlaneRequest('/auth/logout', {
         method: 'POST',
-        credentials: 'include',
-        cache: 'no-store',
       });
     } finally {
       router.replace('/control/login?reason=signed-out');

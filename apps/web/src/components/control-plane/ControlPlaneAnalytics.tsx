@@ -21,7 +21,10 @@ import {
   PageHeader,
 } from '@/components/ui';
 
-const API = '/api/control/v1';
+import {
+  ControlPlaneApiError,
+  controlPlaneGetJson,
+} from '@/lib/control-plane-api';
 
 type Tab =
   | 'overview'
@@ -196,24 +199,6 @@ function queryString(filters: Filters, extra?: Record<string, string | number>) 
   return params.toString();
 }
 
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, {
-    credentials: 'include',
-    cache: 'no-store',
-  });
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(
-      body.detail ||
-      body.message ||
-      `Request failed (${response.status})`,
-    );
-  }
-
-  return response.json() as Promise<T>;
-}
-
 function formatNumber(value: number | null | undefined) {
   return new Intl.NumberFormat('en-GB').format(value ?? 0);
 }
@@ -334,33 +319,35 @@ export default function ControlPlaneAnalytics() {
   useEffect(() => {
     let cancelled = false;
 
-    async function verifyAccess() {
+    const verifyAccess = async () => {
       try {
-        const response = await fetch(`${API}/auth/me`, {
-          credentials: 'include',
-          cache: 'no-store',
-        });
+        await controlPlaneGetJson<{
+          id: string;
+          email: string;
+          full_name: string;
+          status: string;
+        }>('/auth/me');
 
+        if (!cancelled) {
+          setAuthorized(true);
+        }
+      } catch (error) {
         if (cancelled) return;
 
-        if (response.status === 401 || response.status === 403) {
+        if (
+          error instanceof ControlPlaneApiError &&
+          (error.status === 401 || error.status === 403)
+        ) {
           setAccessDenied(true);
-          return;
-        }
-
-        if (!response.ok) {
-          throw new Error('Could not verify control-plane access.');
-        }
-
-        setAuthorized(true);
-      } catch {
-        if (!cancelled) {
+        } else {
           setError('Could not verify your access. Refresh and try again.');
         }
       } finally {
-        if (!cancelled) setCheckingAccess(false);
+        if (!cancelled) {
+          setCheckingAccess(false);
+        }
       }
-    }
+    };
 
     void verifyAccess();
 
@@ -371,8 +358,8 @@ export default function ControlPlaneAnalytics() {
 
   const loadOverview = useCallback(async () => {
     const [overviewData, funnelData] = await Promise.all([
-      getJson<Overview>(`${API}/analytics/overview?${filtersQuery}`),
-      getJson<Funnel>(`${API}/analytics/funnel?${filtersQuery}`),
+      controlPlaneGetJson<Overview>(`/analytics/overview?${filtersQuery}`),
+      controlPlaneGetJson<Funnel>(`/analytics/funnel?${filtersQuery}`),
     ]);
 
     setOverview(overviewData);
@@ -380,10 +367,10 @@ export default function ControlPlaneAnalytics() {
   }, [filtersQuery]);
 
   const loadCohorts = useCallback(async () => {
-    const data = await getJson<{
+    const data = await controlPlaneGetJson<{
       items: Cohort[];
       windows: string[];
-    }>(`${API}/analytics/cohorts?${filtersQuery}`);
+    }>(`/analytics/cohorts?${filtersQuery}`);
 
     setCohorts(data.items ?? []);
     setCohortWindows(data.windows ?? []);
@@ -396,16 +383,16 @@ export default function ControlPlaneAnalytics() {
       offset: segmentOffset,
     });
 
-    const data = await getJson<Segments>(
-      `${API}/analytics/segments?${query}`,
+    const data = await controlPlaneGetJson<Segments>(
+      `/analytics/segments?${query}`,
     );
 
     setSegments(data);
   }, [appliedFilters, selectedSegment, segmentOffset]);
 
   const loadBilling = useCallback(async () => {
-    const data = await getJson<Billing>(
-      `${API}/analytics/billing?${filtersQuery}`,
+    const data = await controlPlaneGetJson<Billing>(
+      `/analytics/billing?${filtersQuery}`,
     );
 
     setBilling(data);
@@ -419,8 +406,8 @@ export default function ControlPlaneAnalytics() {
       ...(eventSource ? { event_source: eventSource } : {}),
     });
 
-    const data = await getJson<Events>(
-      `${API}/analytics/events?${query}`,
+    const data = await controlPlaneGetJson<Events>(
+      `/analytics/events?${query}`,
     );
 
     setEvents(data);

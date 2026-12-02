@@ -1,5 +1,7 @@
+
 import type { ReactNode } from 'react';
 
+import { ControlPlaneProviders } from '@/components/control-plane/ControlPlaneProviders';
 import { ControlPlaneShell } from '@/components/control-plane/ControlPlaneShell';
 
 export default function StaffControlLayout({
@@ -7,5 +9,9 @@ export default function StaffControlLayout({
 }: {
   children: ReactNode;
 }) {
-  return <ControlPlaneShell>{children}</ControlPlaneShell>;
+  return (
+    <ControlPlaneProviders>
+      <ControlPlaneShell>{children}</ControlPlaneShell>
+    </ControlPlaneProviders>
+  );
 }
