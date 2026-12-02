@@ -1,0 +1,217 @@
+
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ControlPlaneShell } from '@/components/control-plane/ControlPlaneShell';
+
+import { json, mockFetch } from '../helpers/fetch';
+import { resetNavigation, router } from '../helpers/navigation';
+
+vi.mock('next/navigation', async () =>
+  (await import('../helpers/navigation')).navigationMock,
+);
+
+const principal = {
+  id: 'staff-1',
+  email: 'ada@bagg.example',
+  full_name: 'Ada Obi',
+  status: 'active',
+};
+
+describe('ControlPlaneShell', () => {
+  beforeEach(() => {
+    resetNavigation('/control/analytics');
+  });
+
+  it('verifies the staff principal before rendering protected content', async () => {
+    const fetchMock = mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => principal,
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Protected analytics content</div>
+      </ControlPlaneShell>,
+    );
+
+    expect(
+      screen.getByText('Verifying staff session…'),
+    ).toBeInTheDocument();
+
+    expect(
+      await screen.findByText('Protected analytics content'),
+    ).toBeInTheDocument();
+
+    expect(screen.getByText('Ada Obi')).toBeInTheDocument();
+    expect(screen.getByText('ada@bagg.example')).toBeInTheDocument();
+
+    expect(fetchMock.calls[0].url).toBe(
+      '/api/control/v1/auth/me',
+    );
+  });
+
+  it('redirects an unauthenticated staff session to the expired login state', async () => {
+    mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => json(
+          { detail: 'Staff session expired.' },
+          401,
+        ),
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Protected analytics content</div>
+      </ControlPlaneShell>,
+    );
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledWith(
+        '/control/login?reason=expired&next=%2Fcontrol%2Fanalytics',
+      );
+    });
+
+    expect(
+      screen.queryByText('Protected analytics content'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('treats forbidden staff access as an expired or invalid session', async () => {
+    mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => json(
+          { detail: 'Staff access denied.' },
+          403,
+        ),
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Protected analytics content</div>
+      </ControlPlaneShell>,
+    );
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledWith(
+        '/control/login?reason=expired&next=%2Fcontrol%2Fanalytics',
+      );
+    });
+  });
+
+  it('redirects service failures to the unavailable login state', async () => {
+    mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => json(
+          { detail: 'Service unavailable.' },
+          503,
+        ),
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Protected analytics content</div>
+      </ControlPlaneShell>,
+    );
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledWith(
+        '/control/login?reason=unavailable',
+      );
+    });
+  });
+
+  it('uses the current staff route as the return destination', async () => {
+    resetNavigation('/control/analytics');
+
+    mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => json({}, 401),
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Analytics</div>
+      </ControlPlaneShell>,
+    );
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledWith(
+        '/control/login?reason=expired&next=%2Fcontrol%2Fanalytics',
+      );
+    });
+  });
+
+  it('logs out through the staff API and returns to staff login', async () => {
+    const fetchMock = mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => principal,
+      },
+      {
+        match: 'POST /api/control/v1/auth/logout',
+        respond: () => ({ message: 'Signed out.' }),
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Protected analytics content</div>
+      </ControlPlaneShell>,
+    );
+
+    await screen.findByText('Protected analytics content');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /sign out/i }),
+    );
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledWith(
+        '/control/login?reason=signed-out',
+      );
+    });
+
+    expect(
+      fetchMock.calls.some(
+        (call) =>
+          call.method === 'POST' &&
+          call.url === '/api/control/v1/auth/logout',
+      ),
+    ).toBe(true);
+
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it('marks the active analytics navigation item', async () => {
+    mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => principal,
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Analytics content</div>
+      </ControlPlaneShell>,
+    );
+
+    const analyticsLink = await screen.findByRole('link', {
+      name: 'Analytics',
+    });
+
+    expect(analyticsLink.getAttribute('aria-current')).toBe('page');
+    expect(analyticsLink.getAttribute('href')).toBe('/control/analytics');
+  });
+});
