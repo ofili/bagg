@@ -1,7 +1,9 @@
 from fastapi import Depends, FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import app.models
 from app.core.config import settings
@@ -20,6 +22,11 @@ from app.domains.auth.router import router as auth_router
 from app.domains.billing.router import router as billing_router
 from app.domains.clients.router import router as clients_router
 from app.domains.compliance.router import router as compliance_router
+from app.domains.control_plane.error_responses import (
+    control_plane_http_exception_handler,
+    control_plane_unhandled_exception_handler,
+    control_plane_validation_exception_handler,
+)
 from app.domains.control_plane.router import router as control_plane_router
 from app.domains.documents.router import router as documents_router
 from app.domains.engagements.router import router as engagements_router
@@ -56,6 +63,19 @@ app = FastAPI(
     openapi_url="/openapi.json",
     docs_url="/docs",
     redoc_url="/redoc",
+)
+
+app.add_exception_handler(
+    StarletteHTTPException,
+    control_plane_http_exception_handler,
+)
+app.add_exception_handler(
+    RequestValidationError,
+    control_plane_validation_exception_handler,
+)
+app.add_exception_handler(
+    Exception,
+    control_plane_unhandled_exception_handler,
 )
 
 

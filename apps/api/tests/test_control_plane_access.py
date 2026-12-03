@@ -131,5 +131,11 @@ async def test_entitlement_override_creation_returns_404_for_missing_workspace()
             },
         )
 
+    body = response.json()
+
     assert response.status_code == 404
-    assert response.json()["detail"] == "Workspace not found."
+    assert body["error"]["code"] == "NOT_FOUND"
+    assert body["error"]["message"] == "Workspace not found."
+    assert body["error"]["details"] is None
+    assert body["request_id"] == response.headers["x-request-id"]
+    assert response.headers["cache-control"] == "no-store"

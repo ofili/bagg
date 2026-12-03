@@ -1,5 +1,19 @@
 """Shared pytest setup and database isolation for the API test suite."""
 
+import os
+
+# This suite truncates every application table between cases, so it must never
+# fall back to the development database configured in `.env`. Explicitly setting
+# ENVIRONMENT/DATABASE_URL/SYNC_DATABASE_URL in the shell still takes precedence.
+_DEFAULT_TEST_DATABASE_URL = (
+    "postgresql+asyncpg://bagg:baggpassword@localhost:5433/bagg_test"
+)
+os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("DATABASE_URL", _DEFAULT_TEST_DATABASE_URL)
+os.environ.setdefault(
+    "SYNC_DATABASE_URL", _DEFAULT_TEST_DATABASE_URL.replace("+asyncpg", "+psycopg2")
+)
+
 import pytest
 import redis as redis_lib
 from sqlalchemy import text
@@ -84,15 +98,12 @@ async def _clear_test_database() -> None:
         for table in triggered_tables:
             await connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
 
-        try:
-            await connection.execute(
-                text(
-                    "TRUNCATE TABLE " + ", ".join(tables) + " RESTART IDENTITY CASCADE"
-                )
-            )
-        finally:
-            for table in triggered_tables:
-                await connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER USER"))
+        await connection.execute(
+            text("TRUNCATE TABLE " + ", ".join(tables) + " RESTART IDENTITY CASCADE")
+        )
+
+        for table in triggered_tables:
+            await connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER USER"))
 
 
 @pytest.fixture(autouse=True)

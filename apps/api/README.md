@@ -17,6 +17,29 @@ Start the API:
 uv run uvicorn app.main:app --reload --port 8000
 ```
 
+## Tests
+
+The API suite runs against a dedicated `bagg_test` database and refuses to run
+against `bagg_dev`. Create it once in the local Postgres container:
+
+```bash
+docker exec bagg-postgres psql -U bagg -d bagg_dev -c "CREATE DATABASE bagg_test;"
+```
+
+Apply migrations to it, then run the suite:
+
+```bash
+ENVIRONMENT=test \
+DATABASE_URL=postgresql+asyncpg://bagg:baggpassword@localhost:5433/bagg_test \
+SYNC_DATABASE_URL=postgresql+psycopg2://bagg:baggpassword@localhost:5433/bagg_test \
+uv run alembic upgrade head
+
+uv run pytest
+```
+
+`tests/conftest.py` defaults the environment and database URLs to `bagg_test`,
+so `uv run pytest` is safe even though `.env` points at the development database.
+
 ## Background workers
 
 Bagg uses separate processes for email delivery and PDF generation.

@@ -14,8 +14,8 @@ jobs:
     env:
       ENVIRONMENT: test
       SECRET_KEY: ci-only-secret-key-not-used-in-production
-      DATABASE_URL: postgresql+asyncpg://bagg:baggpassword@localhost:5433/bagg_dev
-      SYNC_DATABASE_URL: postgresql+psycopg2://bagg:baggpassword@localhost:5433/bagg_dev
+      DATABASE_URL: postgresql+asyncpg://bagg:baggpassword@localhost:5433/bagg_test
+      SYNC_DATABASE_URL: postgresql+psycopg2://bagg:baggpassword@localhost:5433/bagg_test
 
     services:
       postgres:
@@ -50,6 +50,9 @@ jobs:
       - name: Run Ruff
         working-directory: apps/api
         run: uv run ruff check .
+
+      - name: Create test database
+        run: PGPASSWORD=baggpassword psql -h localhost -p 5433 -U bagg -d bagg_dev -c "CREATE DATABASE bagg_test"
 
       - name: Run migrations
         working-directory: apps/api
