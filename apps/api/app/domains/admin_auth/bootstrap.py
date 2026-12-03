@@ -21,7 +21,7 @@ from app.domains.admin_auth.service import AdminAuthError, AdminUserService
 async def _provision(email: str, full_name: str, resend: bool = False) -> None:
     async with AsyncSessionLocal() as db:
         if resend:
-            clean_email = AdminUserService.normalize_email(email)
+            clean_email = AdminUserService.normalize_control_plane_email(email)
             admin_user = await AdminUserRepository(db).get_by_email(clean_email)
             if admin_user is None or admin_user.status != AdminUserStatus.INVITED:
                 raise AdminAuthError("Resend is available only for an existing invited staff identity.", 409)

@@ -1,11 +1,12 @@
 import base64
 import binascii
 
-from pydantic import field_validator, model_validator
+from pydantic import EmailStr, TypeAdapter, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_SECRET_KEY = "change-this-in-production-super-secret-key-at-least-32-chars"
 DEFAULT_S3_SECRET_ACCESS_KEY = "minioadminpassword"
+_email_adapter = TypeAdapter(EmailStr)
 
 
 class Settings(BaseSettings):
@@ -97,7 +98,8 @@ class Settings(BaseSettings):
     TRUSTED_PROXY_HOPS: int = 1
 
     # Internal Bagg control-plane access.
-    # Comma-separated email addresses. Empty means deny all.
+    # Comma-separated email addresses reserved for future per-address controls.
+    # Empty means no additional address allow-list is applied.
     CONTROL_PLANE_ADMIN_EMAILS: str = ""
 
     # Private document artifact storage
@@ -201,6 +203,15 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.strip().lower() == "production"
+
+    @property
+    def control_plane_admin_email_domain(self) -> str:
+        """The staff domain is the domain of the configured Bagg sender address."""
+        try:
+            normalized = str(_email_adapter.validate_python(self.DEFAULT_FROM_EMAIL))
+        except ValueError as exc:
+            raise ValueError("DEFAULT_FROM_EMAIL must be a valid email address") from exc
+        return normalized.rsplit("@", maxsplit=1)[1].casefold()
 
     @property
     def cors_origins(self) -> list[str]:

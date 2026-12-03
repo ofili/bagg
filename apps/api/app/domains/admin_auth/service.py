@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.domains.admin_auth.auth_models import AdminMfaCredential, AdminSession
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
 from app.domains.admin_auth.repository import AdminUserRepository
@@ -38,6 +39,18 @@ class AdminUserService:
             raise AdminAuthError("A valid staff email address is required.") from exc
 
     @staticmethod
+    def normalize_control_plane_email(email: str) -> str:
+        """Normalize a staff email and restrict it to the configured Bagg domain."""
+        clean_email = AdminUserService.normalize_email(email)
+        domain = clean_email.rsplit("@", maxsplit=1)[1]
+        if domain != settings.control_plane_admin_email_domain:
+            raise AdminAuthError(
+                "Staff email must use the configured Bagg domain.",
+                403,
+            )
+        return clean_email
+
+    @staticmethod
     def _normalize_name(full_name: str) -> str:
         if not isinstance(full_name, str) or not full_name.strip():
             raise AdminAuthError("Staff full name is required.")
@@ -58,7 +71,7 @@ class AdminUserService:
         The only inviter-less provisioning is the explicit first-staff bootstrap.
         Subsequent invitations must be issued by an active staff principal.
         """
-        clean_email = self.normalize_email(email)
+        clean_email = self.normalize_control_plane_email(email)
         clean_name = self._normalize_name(full_name)
 
         try:

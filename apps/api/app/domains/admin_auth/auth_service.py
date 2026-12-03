@@ -171,7 +171,7 @@ class AdminAuthenticationService:
         return raw_session, admin
 
     async def begin_login(self, *, email: str, password: str) -> str:
-        clean_email = AdminUserService.normalize_email(email)
+        clean_email = AdminUserService.normalize_control_plane_email(email)
         result = await self.db.execute(
             select(AdminUser).where(AdminUser.email == clean_email).with_for_update()
         )
