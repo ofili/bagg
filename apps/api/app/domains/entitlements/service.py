@@ -39,7 +39,6 @@ def _validate_override_value(
     if entitlement_key not in ENTITLEMENT_KEYS:
         raise ValueError(f"Unknown entitlement override: {entitlement_key}")
 
-    # All plans must define a consistent value type for a given key.
     catalog_values = [plan[entitlement_key] for plan in PLAN_ENTITLEMENTS.values()]
 
     if any(type(item) is bool for item in catalog_values):
@@ -124,6 +123,7 @@ async def grant_entitlement_override(
     admin_id: str,
     effective_at: datetime | None = None,
     expires_at: datetime,
+    correlation_id: str | None = None,
 ) -> EntitlementOverride:
     """Grant a time-bounded override, atomically recording its audit event."""
     if not isinstance(reason, str) or not reason.strip():
@@ -150,8 +150,6 @@ async def grant_entitlement_override(
     if ends <= now:
         raise ValueError("expires_at must be in the future.")
 
-    # Serialise grants for this workspace. This also prevents two concurrent
-    # requests from racing against the partial unique index.
     workspace_result = await db.execute(
         select(Workspace).where(Workspace.id == workspace_id).with_for_update()
     )
@@ -197,6 +195,7 @@ async def grant_entitlement_override(
                 "entitlement_key": entitlement_key,
                 "workspace_id": workspace_id,
             },
+            correlation_id=correlation_id,
         )
 
         await db.commit()
@@ -220,6 +219,7 @@ async def revoke_entitlement_override(
     override_id: str,
     admin_id: str,
     reason: str,
+    correlation_id: str | None = None,
 ) -> EntitlementOverride:
     """Revoke an active override and append its audit event atomically."""
     if not isinstance(reason, str) or not reason.strip():
@@ -284,6 +284,7 @@ async def revoke_entitlement_override(
                 "entitlement_key": override.entitlement_key,
                 "workspace_id": workspace_id,
             },
+            correlation_id=correlation_id,
         )
 
         await db.commit()
