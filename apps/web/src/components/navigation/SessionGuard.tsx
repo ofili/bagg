@@ -10,7 +10,9 @@
 *
 * Mount once in (app)/layout.tsx. It only wraps fetch while the signed-in app is open,
 * so public pages (/i, /q, /r) are untouched. /api/auth/* is ignored on purpose:
-* a wrong login code must not look like an expired session.
+* a wrong login code must not look like an expired session. /api/control* is
+* ignored too: staff endpoints use a separate session cookie, so their 401 does
+* not mean the customer has been signed out.
 * Note: it treats 401 as "signed out". If your API ever returns 401 for anything else,
 * narrow the check.
  */
@@ -35,8 +37,15 @@ export function SessionGuard() {
                 const target = new URL(raw, window.location.origin);
                 // Only Bagg's own API says anything about Bagg's session. A 401 from
                 // another site (a payment provider, say) must not sign the person out.
+                // Auth and staff/control-plane routes are excluded: authentication
+                // failures and the separate staff cookie are not customer expiry.
                 const path = target.pathname;
-                if (target.origin === window.location.origin && path.startsWith('/api/') && !path.startsWith('/api/auth')) {
+                const isCustomerApi =
+                    path.startsWith('/api/') &&
+                    !path.startsWith('/api/auth') &&
+                    !path.startsWith('/api/control');
+
+                if (target.origin === window.location.origin && isCustomerApi) {
                     redirecting = true;
                     const next = window.location.pathname + window.location.search;
                     original('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {}).finally(() =>

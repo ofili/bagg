@@ -74,6 +74,20 @@ describe('SessionGuard', () => {
     expect(original.mock.calls.some((call) => call[0] === '/api/auth/logout')).toBe(false);
   });
 
+  it.each(['/api/control-plane/me', '/api/control/v1/me'])(
+    'ignores a 401 from the staff surface (%s), which uses a separate cookie',
+    async (url) => {
+      original.mockResolvedValueOnce(json({}, 401));
+      mount();
+
+      await window.fetch(url);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(navigations()).toBe(0);
+      expect(original.mock.calls.some((call) => call[0] === '/api/auth/logout')).toBe(false);
+    },
+  );
+
   it('ignores 401s that do not come from the API', async () => {
     mount();
 

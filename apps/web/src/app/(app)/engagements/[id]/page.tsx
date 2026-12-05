@@ -9,6 +9,7 @@ import {
   TrendUp,
 } from '@phosphor-icons/react';
 import { ApprovalLinkPanel } from '@/components/engagements/ApprovalLinkPanel';
+import { EngagementStatusChip } from '@/components/engagements/EngagementBadge';
 import { PageContainer } from '@/components/ui/PageContainer';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Alert, Button, Card, ErrorState, Skeleton, StatCard } from '@/components/ui';
@@ -115,7 +116,8 @@ export default function EngagementDetailPage() {
     <PageContainer>
       <PageHeader
         title={engagement.title}
-        description={`${engagement.bagg_reference} • ${engagement.currency} • ${engagement.status}`}
+        description={`${engagement.bagg_reference} • ${engagement.currency}`}
+        metadata={<EngagementStatusChip status={engagement.status} />}
         actions={
           <Link href={`/engagements/${engagement.id}/expenses`}>
             <Button>

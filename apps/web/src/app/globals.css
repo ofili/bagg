@@ -11,6 +11,15 @@
   --bagg-pink-ink: #f53f7e;
   --bagg-sun: #ffc933;
   --bagg-leaf: #1fa971;
+
+  /* Grape: the identity colour for Engagements (DESIGN.md 4.1). It marks the
+     engagement layer only. It never carries status, and mango stays the
+     action colour. Fill takes white text; grape-ink is for text and icons on
+     surfaces and on grape-tint. */
+  --bagg-grape: #7c3aed;
+  --on-grape: #ffffff;
+  --grape-ink: #5b21b6;
+  --grape-tint: #ede9fe;
   --bagg-danger: #b3261e;
   --danger: #b3261e;
   --on-danger: #ffffff;
@@ -146,6 +155,8 @@
   --text-soft: #dcc6ab;
   --text-muted: #bfa88f;
   --link: #ffb27a;
+  --grape-ink: #c4b5fd;
+  --grape-tint: #31255a;
   --danger: #ff9c92;
   --on-danger: #2b1405;
 

@@ -22,6 +22,7 @@ const config: Config = {
         'pink-ink': 'var(--bagg-pink-ink)',
         sun: 'var(--bagg-sun)',
         leaf: 'var(--bagg-leaf)',
+        grape: 'var(--bagg-grape)',
         danger: 'var(--danger)',
 
         // Text on brand surfaces
@@ -30,6 +31,9 @@ const config: Config = {
         'on-pink': 'var(--on-pink)',
         'on-sun': 'var(--on-sun)',
         'on-leaf': 'var(--on-leaf)',
+        'on-grape': 'var(--on-grape)',
+        'grape-ink': 'var(--grape-ink)',
+        'grape-tint': 'var(--grape-tint)',
         'on-danger': 'var(--on-danger)',
 
         // Neutrals

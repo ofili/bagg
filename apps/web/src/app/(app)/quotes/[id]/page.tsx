@@ -20,6 +20,7 @@ import {
   
 } from '@phosphor-icons/react';
 import { DocumentComments } from "@/components/comments/DocumentComments";
+import { EngagementIcon } from '@/components/engagements/EngagementBadge';
 import { QuoteMobileSummary } from '@/components/mobile/QuoteMobileSummary';
 import { QuoteActionBar } from '@/components/mobile/QuoteActionBar';
 import { Money } from '@/components/money/Money';
@@ -1232,7 +1233,10 @@ export default function QuoteDetailPage() {
 
             {engagement && (
               <Card zone="calm" className="space-y-3 p-4 sm:p-6">
-                <h2 className="text-heading">Engagement</h2>
+                <div className="flex items-center gap-3">
+                  <EngagementIcon size="sm" />
+                  <h2 className="text-heading">Engagement</h2>
+                </div>
                 <p className="text-body">{engagement.title}</p>
                 <p className="text-body text-text-soft">Created when your client accepted this quote.</p>
                 <Link

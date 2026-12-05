@@ -146,10 +146,20 @@ mango| "#FF7A1A"| Primary brand action and highlights
 pink| "#FF4F8B"| Secondary brand accent
 sun| "#FFC933"| Due-soon and caution indicators
 leaf| "#1FA971"| Paid and successful completion
+grape| "#7C3AED"| Engagements: their icon and their state chip
 danger| "#B3261E"| Errors and destructive actions
 ink| "#2B1405"| Neo-brutalist outlines, shadows and dark labels
 
 The brand palette is not a licence to use every colour everywhere.
+
+Grape rules:
+
+- Grape has one job: it marks the engagement layer (the work and commercial baseline that sits above invoices). Use it for the engagement icon tile, the engagement state chip and engagement links, nowhere else.
+- Grape never carries status. Paid, due soon, late, draft and the rest keep their own tokens (4.4), and an engagement's state is always written out as text.
+- Grape is not an action colour. Mango stays the primary action.
+- A grape fill takes `on-grape` (white). Text and icons that sit on cream, white or `grape-tint` use `grape-ink`. Never use the fill colour for ordinary text.
+- Marketing uses the same tokens (see 22). Use grape on a marketing page only where that page is showing engagements.
+- The control plane is a staff analytics surface with no engagement metrics today, so it uses no grape. If engagement metrics are added, grape is their series colour.
 
 4.2 Light neutrals
 
@@ -164,8 +174,10 @@ peach| "#FFE9D6"| Highlight and hover surfaces
 peach-chip| "#FFE3CC"| Chips and avatar backgrounds
 text| "#3A1F0A"| Primary text
 text-soft| "#6B5642"| Secondary text
-text-muted| "#8A6A50"| Captions and hints
+text-muted| "#7D6046"| Captions and hints
 link| "#8A3D0C"| Text links and quiet actions
+grape-ink| "#5B21B6"| Text and icons for engagements (8.5:1 on cream)
+grape-tint| "#EDE9FE"| Engagement chip background
 
 4.3 Text-on-brand tokens
 
@@ -173,8 +185,9 @@ Token| Value
 on-mango| "#2B1405"
 on-pink| "#3D0618"
 on-sun | "#4A3200"
+on-grape| "#FFFFFF"
 
-Never use white text on mango or pink.
+Never use white text on mango or pink. Grape is the exception: it takes white text (5.7:1).
 
 Mango and pink are not suitable for ordinary text on cream or white surfaces. Use "link", "text" or "ink" for readable text.
 
@@ -213,8 +226,10 @@ line| "#E3D6C4"| "#3A2A1E"
 line-subtle| "#F1DFC6"| "#3A2A1E"
 text| "#3A1F0A"| "#FFF1E0"
 text-soft| "#6B5642"| "#DCC6AB"
-text-muted| "#8A6A50"| "#BFA88F"
+text-muted| "#7D6046"| "#BFA88F"
 link| "#8A3D0C"| "#FFB27A"
+grape-ink| "#5B21B6"| "#C4B5FD"
+grape-tint| "#EDE9FE"| "#31255A"
 peach| "#FFE9D6"| "#3A2616"
 peach-chip| "#FFE3CC"| "#4A3220"
 
@@ -1703,6 +1718,8 @@ The marketing site must not imply that a planned feature is already available.
 22.5 Marketing expression
 
 Marketing pages use the same tokens and primitives as the rest of the product, arranged with more expression. Expression is a composition choice, not a separate palette or a licence to hand-roll components.
+
+Grape (4.1) follows the same rule here as in the app: use it only on a page or section that is showing engagements. There is no engagement content on the marketing site yet, so no marketing page uses grape today.
 
 Shared primitives:
 
