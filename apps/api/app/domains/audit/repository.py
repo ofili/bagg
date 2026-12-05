@@ -5,11 +5,11 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domains.audit.models import AuditEvent
+from app.domains.audit.models import AuditEvent, PlatformAuditEvent
 
 
 class AuditRepository:
-    """Workspace-scoped queries for business audit events."""
+    """Queries for workspace and platform audit events."""
 
     def __init__(self, db: AsyncSession):
         self.db = db
@@ -68,6 +68,70 @@ class AuditRepository:
             statement.order_by(
                 AuditEvent.occurred_at.desc(),
                 AuditEvent.id.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+
+        result = await self.db.execute(statement)
+        return list(result.scalars().all())
+
+    async def list_platform_events(
+        self,
+        *,
+        actor_type: str | None = None,
+        actor_id: str | None = None,
+        action: str | None = None,
+        outcome: str | None = None,
+        target_type: str | None = None,
+        target_id: str | None = None,
+        correlation_id: str | None = None,
+        causation_event_id: str | None = None,
+        occurred_after: datetime | None = None,
+        occurred_before: datetime | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[PlatformAuditEvent]:
+        if not 1 <= limit <= 200:
+            raise ValueError("limit must be between 1 and 200")
+
+        if offset < 0:
+            raise ValueError("offset cannot be negative")
+
+        statement = select(PlatformAuditEvent)
+
+        filters = (
+            (PlatformAuditEvent.actor_type, actor_type),
+            (PlatformAuditEvent.actor_id, actor_id),
+            (PlatformAuditEvent.action, action),
+            (PlatformAuditEvent.outcome, outcome),
+            (PlatformAuditEvent.target_type, target_type),
+            (PlatformAuditEvent.target_id, target_id),
+            (PlatformAuditEvent.correlation_id, correlation_id),
+            (
+                PlatformAuditEvent.causation_event_id,
+                causation_event_id,
+            ),
+        )
+
+        for column, value in filters:
+            if value is not None:
+                statement = statement.where(column == value)
+
+        if occurred_after is not None:
+            statement = statement.where(
+                PlatformAuditEvent.occurred_at >= occurred_after,
+            )
+
+        if occurred_before is not None:
+            statement = statement.where(
+                PlatformAuditEvent.occurred_at <= occurred_before,
+            )
+
+        statement = (
+            statement.order_by(
+                PlatformAuditEvent.occurred_at.desc(),
+                PlatformAuditEvent.id.desc(),
             )
             .limit(limit)
             .offset(offset)
