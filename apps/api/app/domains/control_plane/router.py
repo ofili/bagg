@@ -9,6 +9,8 @@ from app.domains.control_plane.context import (
     ControlRequestContext,
     get_control_request_context,
 )
+from app.domains.control_plane.rbac.dependencies import require_permission
+from app.domains.control_plane.rbac.service import get_staff_access
 from app.domains.entitlements.governance_schemas import (
     EntitlementOverrideCreate,
     EntitlementOverrideResponse,
@@ -22,8 +24,7 @@ from app.domains.entitlements.service import (
 from app.jobs.observability import get_background_operations
 
 # Mounted at /control/v1 and temporarily at /control-plane in main.py.
-# Both mounts use the same independent staff-session dependency through
-# get_control_request_context.
+# Both mounts enforce the same staff authentication and RBAC dependencies.
 router = APIRouter(tags=["Control Plane"])
 
 
@@ -53,7 +54,9 @@ def analytics_filters(
 async def background_operations(
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission("control_plane.operations.read")
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
     return await get_background_operations(db)
@@ -62,11 +65,13 @@ async def background_operations(
 @router.get("/me")
 async def get_control_plane_identity(
     response: Response,
+    db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(get_control_request_context),
 ):
     response.headers["Cache-Control"] = "no-store"
 
     staff = context.staff
+    access = await get_staff_access(db, staff.id)
 
     return {
         "authenticated": True,
@@ -77,6 +82,7 @@ async def get_control_plane_identity(
             "full_name": staff.full_name,
             "status": staff.status,
         },
+        "access": access,
     }
 
 
@@ -89,7 +95,9 @@ async def analytics_overview(
     plan_code: str | None = None,
     acquisition_source: str | None = None,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission("control_plane.analytics.read")
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -114,7 +122,9 @@ async def analytics_funnel(
     plan_code: str | None = None,
     acquisition_source: str | None = None,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission("control_plane.analytics.read")
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -139,7 +149,9 @@ async def analytics_cohorts(
     plan_code: str | None = None,
     acquisition_source: str | None = None,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission("control_plane.analytics.read")
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -170,7 +182,9 @@ async def analytics_segments(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission("control_plane.analytics.read")
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -206,7 +220,9 @@ async def analytics_billing(
     plan_code: str | None = None,
     acquisition_source: str | None = None,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission("control_plane.analytics.read")
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -241,7 +257,9 @@ async def analytics_events(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission("control_plane.analytics.read")
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -278,7 +296,13 @@ async def get_workspace_entitlement_overrides(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission(
+            "entitlements.read",
+            scope_type="workspace",
+            scope_id_param="workspace_id",
+        )
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -308,7 +332,13 @@ async def create_workspace_entitlement_override(
     payload: EntitlementOverrideCreate,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission(
+            "entitlements.grant",
+            scope_type="workspace",
+            scope_id_param="workspace_id",
+        )
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -349,7 +379,13 @@ async def revoke_workspace_entitlement_override(
     payload: EntitlementOverrideRevoke,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(get_control_request_context),
+    context: ControlRequestContext = Depends(
+        require_permission(
+            "entitlements.revoke",
+            scope_type="workspace",
+            scope_id_param="workspace_id",
+        )
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 

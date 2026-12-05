@@ -1,0 +1,286 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from app.domains.admin_auth.models import AdminUser, AdminUserStatus
+from app.domains.control_plane.rbac.models import (
+    AdminRole,
+    AdminRoleAssignment,
+)
+from app.domains.control_plane.rbac.repository import RBACRepository
+from app.domains.control_plane.rbac.service import (
+    RBACError,
+    assign_role,
+    bootstrap_platform_owner,
+    revoke_role,
+    seed_role_catalogue,
+)
+
+
+async def create_staff(
+    db_session,
+    *,
+    status=AdminUserStatus.ACTIVE,
+):
+    suffix = uuid.uuid4().hex[:12]
+    staff = AdminUser(
+        email=f"rbac-{suffix}@bagg.ng",
+        full_name=f"RBAC Test {suffix}",
+        status=status,
+    )
+    db_session.add(staff)
+    await db_session.flush()
+    return staff
+
+
+@pytest.mark.asyncio
+async def test_role_catalogue_is_seeded_idempotently(db_session):
+    await seed_role_catalogue(db_session)
+    await db_session.flush()
+
+    first_result = await db_session.execute(select(AdminRole))
+    first_roles = first_result.scalars().all()
+    first_ids = {role.key: role.id for role in first_roles}
+
+    await seed_role_catalogue(db_session)
+    await db_session.flush()
+
+    second_result = await db_session.execute(select(AdminRole))
+    second_roles = second_result.scalars().all()
+
+    assert len(second_roles) == len(first_roles)
+    assert {role.key: role.id for role in second_roles} == first_ids
+
+
+@pytest.mark.asyncio
+async def test_unassigned_staff_has_no_permissions(db_session):
+    await seed_role_catalogue(db_session)
+    staff = await create_staff(db_session)
+
+    repository = RBACRepository(db_session)
+
+    assert await repository.list_effective_permissions(staff.id) == []
+    assert not await repository.has_permission(
+        staff.id,
+        "control_plane.analytics.read",
+    )
+
+
+@pytest.mark.asyncio
+async def test_platform_owner_receives_explicit_permission_bundle(db_session):
+    await seed_role_catalogue(db_session)
+    owner = await create_staff(
+        db_session,
+        status=AdminUserStatus.INVITED,
+    )
+
+    await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=owner.id,
+    )
+    await db_session.flush()
+
+    repository = RBACRepository(db_session)
+    permissions = set(await repository.list_effective_permissions(owner.id))
+
+    from app.domains.control_plane.rbac.permissions import PERMISSIONS
+
+    assert permissions == set(PERMISSIONS)
+    assert await repository.has_permission(
+        owner.id,
+        "staff.roles.manage",
+    )
+
+
+@pytest.mark.asyncio
+async def test_workspace_assignment_does_not_grant_platform_permission(
+    db_session,
+):
+    await seed_role_catalogue(db_session)
+    owner = await create_staff(db_session)
+    target = await create_staff(db_session)
+
+    await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=owner.id,
+    )
+    await db_session.flush()
+
+    assignment = await assign_role(
+        db_session,
+        target_admin_id=target.id,
+        role_key="support",
+        assigned_by_admin_id=owner.id,
+        reason="Workspace-specific support access.",
+        scope_type="workspace",
+        scope_id="ws_rbac_test",
+    )
+    await db_session.flush()
+
+    repository = RBACRepository(db_session)
+
+    assert await repository.has_permission(
+        target.id,
+        "customers.read",
+        scope_type="workspace",
+        scope_id="ws_rbac_test",
+    )
+    assert not await repository.has_permission(
+        target.id,
+        "customers.read",
+        scope_type="workspace",
+        scope_id="ws_other",
+    )
+    assert not await repository.has_permission(
+        target.id,
+        "customers.read",
+        scope_type="platform",
+    )
+    assert assignment.scope_id == "ws_rbac_test"
+
+
+@pytest.mark.asyncio
+async def test_revoked_assignment_removes_effective_permissions(db_session):
+    await seed_role_catalogue(db_session)
+    owner = await create_staff(db_session)
+    target = await create_staff(db_session)
+
+    await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=owner.id,
+    )
+    await db_session.flush()
+
+    assignment = await assign_role(
+        db_session,
+        target_admin_id=target.id,
+        role_key="analyst",
+        assigned_by_admin_id=owner.id,
+        reason="Temporary analytics access.",
+    )
+    await db_session.flush()
+
+    repository = RBACRepository(db_session)
+    assert await repository.has_permission(
+        target.id,
+        "control_plane.analytics.read",
+    )
+
+    await revoke_role(
+        db_session,
+        assignment_id=assignment.id,
+        revoked_by_admin_id=owner.id,
+        reason="Temporary access has ended.",
+    )
+    await db_session.flush()
+
+    assert not await repository.has_permission(
+        target.id,
+        "control_plane.analytics.read",
+    )
+
+
+@pytest.mark.asyncio
+async def test_expired_assignment_is_not_effective(db_session):
+    await seed_role_catalogue(db_session)
+    staff = await create_staff(db_session)
+
+    role_result = await db_session.execute(
+        select(AdminRole).where(AdminRole.key == "analyst")
+    )
+    role = role_result.scalar_one()
+
+    db_session.add(
+        AdminRoleAssignment(
+            admin_user_id=staff.id,
+            role_id=role.id,
+            scope_type="platform",
+            scope_id=None,
+            assigned_by_admin_id=None,
+            reason="Expired test assignment.",
+            assigned_at=datetime.now(UTC) - timedelta(days=2),
+            expires_at=datetime.now(UTC) - timedelta(days=1),
+        )
+    )
+    await db_session.flush()
+
+    repository = RBACRepository(db_session)
+    assert not await repository.has_permission(
+        staff.id,
+        "control_plane.analytics.read",
+    )
+
+
+@pytest.mark.asyncio
+async def test_staff_cannot_assign_role_to_themselves(db_session):
+    await seed_role_catalogue(db_session)
+    owner = await create_staff(db_session)
+
+    await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=owner.id,
+    )
+    await db_session.flush()
+
+    with pytest.raises(RBACError, match="themselves"):
+        await assign_role(
+            db_session,
+            target_admin_id=owner.id,
+            role_key="analyst",
+            assigned_by_admin_id=owner.id,
+            reason="Self-assignment regression test.",
+        )
+
+
+@pytest.mark.asyncio
+async def test_assigner_cannot_grant_permissions_they_do_not_hold(db_session):
+    await seed_role_catalogue(db_session)
+    owner = await create_staff(db_session)
+    support_staff = await create_staff(db_session)
+    target = await create_staff(db_session)
+
+    await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=owner.id,
+    )
+    await db_session.flush()
+
+    await assign_role(
+        db_session,
+        target_admin_id=support_staff.id,
+        role_key="support",
+        assigned_by_admin_id=owner.id,
+        reason="Customer support access.",
+    )
+    await db_session.flush()
+
+    with pytest.raises(RBACError, match="permissions"):
+        await assign_role(
+            db_session,
+            target_admin_id=target.id,
+            role_key="platform_admin",
+            assigned_by_admin_id=support_staff.id,
+            reason="Privilege escalation regression test.",
+        )
+
+
+@pytest.mark.asyncio
+async def test_final_platform_owner_cannot_be_revoked(db_session):
+    await seed_role_catalogue(db_session)
+    owner = await create_staff(db_session)
+
+    assignment = await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=owner.id,
+    )
+    await db_session.flush()
+
+    with pytest.raises(RBACError, match="final active Platform Owner"):
+        await revoke_role(
+            db_session,
+            assignment_id=assignment.id,
+            revoked_by_admin_id=owner.id,
+            reason="Attempt to remove the final owner.",
+        )

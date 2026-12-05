@@ -32,4 +32,5 @@ import app.domains.sharing.models
 import app.domains.sharing.secret_models
 import app.domains.workspaces.models
 import app.integrations.email_models
-import app.jobs.heartbeat_models  # noqa: F401
+import app.jobs.heartbeat_models  # noqa: F401'
+import app.domains.control_plane.rbac.models
