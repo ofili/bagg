@@ -100,7 +100,11 @@ function RecoveryCodeGrid({ codes }: { codes: string[] }) {
   );
 }
 
-export function ControlPlaneAccountSecurity() {
+export function ControlPlaneAccountSecurity({
+  embedded = false,
+}: {
+  embedded?: boolean;
+} = {}) {
   const router = useRouter();
 
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -394,27 +398,29 @@ export function ControlPlaneAccountSecurity() {
     }
   }
 
-  return (
-    <PageContainer width="form">
-      <PageHeader
-        eyebrow="Staff security"
-        title="Your staff security"
-        description="Manage the password, authenticator, recovery codes, and active sessions attached to your Bagg Control account."
-        actions={
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void loadSessions()}
-            disabled={sessionsLoading}
-          >
-            <RefreshCw
-              className="h-4 w-4"
-              aria-hidden="true"
-            />
-            Refresh sessions
-          </Button>
-        }
-      />
+  const content = (
+    <>
+      {!embedded && (
+        <PageHeader
+          eyebrow="Staff security"
+          title="Your staff security"
+          description="Manage the password, authenticator, recovery codes, and active sessions attached to your Bagg Control account."
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void loadSessions()}
+              disabled={sessionsLoading}
+            >
+              <RefreshCw
+                className="h-4 w-4"
+                aria-hidden="true"
+              />
+              Refresh sessions
+            </Button>
+          }
+        />
+      )}
 
       <Card zone="calm" className="space-y-4">
         <div className="flex items-start gap-3">
@@ -796,6 +802,12 @@ export function ControlPlaneAccountSecurity() {
           </ul>
         )}
       </Card>
-    </PageContainer>
+    </>
   );
+
+  if (embedded) {
+    return <div className="space-y-6">{content}</div>;
+  }
+
+  return <PageContainer width="form">{content}</PageContainer>;
 }

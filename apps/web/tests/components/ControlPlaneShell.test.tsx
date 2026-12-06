@@ -235,7 +235,7 @@ describe('ControlPlaneShell', () => {
       ),
     ).toBe('/control/staff');
     expect(
-      screen.getByRole('link', { name: 'My security' }).getAttribute('href'),
-    ).toBe('/control/account/security');
+      screen.getByRole('link', { name: 'Settings' }).getAttribute('href'),
+    ).toBe('/control/settings');
   });
 });

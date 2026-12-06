@@ -56,8 +56,8 @@ const CONTROL_PLANE_NAV_ITEMS: NavItem[] = [
     permission: 'audit.platform.read',
   },
   {
-    href: '/control/account/security',
-    label: 'My security',
+    href: '/control/settings',
+    label: 'Settings',
     defaultVisible: true,
   },
 ];

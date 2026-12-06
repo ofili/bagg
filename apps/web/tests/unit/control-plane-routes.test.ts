@@ -124,7 +124,8 @@ describe('Control Plane route structure', () => {
     }
   });
 
-  it('places account security and staff administration inside the authenticated staff route group', () => {
+  it('places settings, staff administration, and legacy security redirect inside the authenticated staff route group', () => {
+    const settingsPath = path.join(staffRoot, 'settings', 'page.tsx');
     const securityPath = path.join(
       staffRoot,
       'account',
@@ -133,9 +134,14 @@ describe('Control Plane route structure', () => {
     );
     const staffPath = path.join(staffRoot, 'staff', 'page.tsx');
 
+    expect(fs.existsSync(settingsPath)).toBe(true);
+    expect(fs.readFileSync(settingsPath, 'utf8')).toContain(
+      'ControlPlaneSettings',
+    );
+
     expect(fs.existsSync(securityPath)).toBe(true);
     expect(fs.readFileSync(securityPath, 'utf8')).toContain(
-      'ControlPlaneAccountSecurity',
+      "redirect('/control/settings')",
     );
 
     expect(fs.existsSync(staffPath)).toBe(true);
