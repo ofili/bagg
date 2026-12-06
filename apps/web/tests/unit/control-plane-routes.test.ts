@@ -104,6 +104,53 @@ describe('Control Plane route structure', () => {
     expect(source).toContain('/api/control/v1/auth/invitation/accept');
   });
 
+  it('keeps the staff password recovery pages outside the authenticated staff layout', () => {
+    const pages = [
+      {
+        segment: 'forgot-password',
+        component: 'ControlPlaneForgotPassword',
+      },
+      {
+        segment: 'reset-password',
+        component: 'ControlPlaneResetPassword',
+      },
+    ];
+
+    for (const { segment, component } of pages) {
+      const pagePath = path.join(
+        controlPlaneRoot,
+        'control',
+        segment,
+        'page.tsx',
+      );
+
+      expect(fs.existsSync(pagePath), segment).toBe(true);
+      expect(fs.readFileSync(pagePath, 'utf8'), segment).toContain(
+        component,
+      );
+    }
+  });
+
+  it('places account security and staff administration inside the authenticated staff route group', () => {
+    const securityPath = path.join(
+      staffRoot,
+      'account',
+      'security',
+      'page.tsx',
+    );
+    const staffPath = path.join(staffRoot, 'staff', 'page.tsx');
+
+    expect(fs.existsSync(securityPath)).toBe(true);
+    expect(fs.readFileSync(securityPath, 'utf8')).toContain(
+      'ControlPlaneAccountSecurity',
+    );
+
+    expect(fs.existsSync(staffPath)).toBe(true);
+    expect(fs.readFileSync(staffPath, 'utf8')).toContain(
+      'ControlPlaneStaffAccounts',
+    );
+  });
+
   it('places analytics inside the authenticated staff route group', () => {
     const analyticsPath = path.join(
       staffRoot,

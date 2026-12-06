@@ -214,4 +214,28 @@ describe('ControlPlaneShell', () => {
     expect(analyticsLink.getAttribute('aria-current')).toBe('page');
     expect(analyticsLink.getAttribute('href')).toBe('/control/analytics');
   });
+
+  it('links to staff administration and personal security', async () => {
+    mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => principal,
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Analytics content</div>
+      </ControlPlaneShell>,
+    );
+
+    expect(
+      (await screen.findByRole('link', { name: 'Staff accounts' })).getAttribute(
+        'href',
+      ),
+    ).toBe('/control/staff');
+    expect(
+      screen.getByRole('link', { name: 'My security' }).getAttribute('href'),
+    ).toBe('/control/account/security');
+  });
 });

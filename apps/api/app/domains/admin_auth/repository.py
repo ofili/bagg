@@ -56,6 +56,25 @@ class AdminUserRepository:
         result = await self.db.execute(select(func.count()).select_from(AdminUser))
         return int(result.scalar_one())
 
+    async def list_staff(
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        status: str | None = None,
+    ) -> list[AdminUser]:
+        statement = select(AdminUser).order_by(
+            AdminUser.created_at.desc(),
+            AdminUser.id.desc(),
+        )
+
+        if status:
+            statement = statement.where(AdminUser.status == status)
+
+        statement = statement.limit(limit).offset(offset)
+        result = await self.db.execute(statement)
+        return list(result.scalars().all())
+
     async def add(self, admin_user: AdminUser) -> AdminUser:
         self.db.add(admin_user)
         await self.db.flush()

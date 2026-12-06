@@ -18,6 +18,7 @@ from app.domains.activation.router import (
     analytics_router,
 )
 from app.domains.admin_auth.router import router as admin_auth_router
+from app.domains.admin_auth.staff_router import router as staff_accounts_router
 from app.domains.auth.router import router as auth_router
 from app.domains.billing.router import router as billing_router
 from app.domains.clients.router import router as clients_router
@@ -27,8 +28,8 @@ from app.domains.control_plane.error_responses import (
     control_plane_unhandled_exception_handler,
     control_plane_validation_exception_handler,
 )
-from app.domains.control_plane.router import router as control_plane_router
 from app.domains.control_plane.rbac.router import router as rbac_router
+from app.domains.control_plane.router import router as control_plane_router
 from app.domains.documents.router import router as documents_router
 from app.domains.engagements.router import router as engagements_router
 from app.domains.entitlements.router import router as entitlements_router
@@ -135,6 +136,7 @@ app.include_router(analytics_router)
 # Canonical API boundary: independent staff session, no customer auth fallback.
 app.include_router(control_plane_router, prefix="/control/v1")
 app.include_router(rbac_router, prefix="/control/v1")
+app.include_router(staff_accounts_router)
 
 # Temporary compatibility alias for the current analytics UI. It is protected
 # by the exact same staff-session dependency and omitted from OpenAPI. Remove

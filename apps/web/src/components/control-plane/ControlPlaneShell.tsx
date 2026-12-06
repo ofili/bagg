@@ -150,17 +150,31 @@ export function ControlPlaneShell({
           aria-label="Control Plane navigation"
           className="flex flex-wrap gap-2"
         >
-          <Link
-            href="/control/analytics"
-            aria-current={
-              pathname.startsWith('/control/analytics')
-                ? 'page'
-                : undefined
-            }
-            className="inline-flex min-h-11 items-center rounded-btn border-brut border-ink bg-pink px-4 text-sm font-extrabold text-on-pink shadow-brut"
-          >
-            Analytics
-          </Link>
+          {[
+            { href: '/control/analytics', label: 'Analytics' },
+            { href: '/control/staff', label: 'Staff accounts' },
+            {
+              href: '/control/account/security',
+              label: 'My security',
+            },
+          ].map((item) => {
+            const active = pathname.startsWith(item.href);
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? 'page' : undefined}
+                className={
+                  active
+                    ? 'inline-flex min-h-11 items-center rounded-btn border-brut border-ink bg-pink px-4 text-sm font-extrabold text-on-pink shadow-brut'
+                    : 'inline-flex min-h-11 items-center rounded-btn border-brut-thin border-ink bg-surface px-4 text-sm font-bold text-text hover:bg-surface-tint'
+                }
+              >
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
 
         <main id="main-content" className="min-w-0">

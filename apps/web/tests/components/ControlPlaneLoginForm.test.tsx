@@ -71,6 +71,16 @@ describe('ControlPlaneLoginForm: password step', () => {
     expect(await screen.findByText('Email or password is incorrect.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Verify it/ })).not.toBeInTheDocument();
   });
+
+  it('links to staff password recovery from the sign-in form', () => {
+    mockFetch([]);
+
+    render(<ControlPlaneLoginForm />);
+
+    expect(
+      screen.getByRole('link', { name: /Forgot your password\?/ }),
+    ).toHaveAttribute('href', '/control/forgot-password');
+  });
 });
 
 describe('ControlPlaneLoginForm: verification step', () => {

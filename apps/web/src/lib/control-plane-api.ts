@@ -91,3 +91,13 @@ export async function controlPlanePostJson<T>(
 
   return (await response.json()) as T;
 }
+
+export async function controlPlaneDeleteJson<T>(
+  path: string,
+): Promise<T> {
+  const response = await controlPlaneRequest(path, {
+    method: 'DELETE',
+  });
+
+  return (await response.json()) as T;
+}

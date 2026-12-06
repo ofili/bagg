@@ -74,7 +74,9 @@ export function proxy(request: NextRequest) {
   if (pathname === '/control' || pathname.startsWith('/control/')) {
     const isStaffAuthPage =
       pathname === '/control/login' ||
-      pathname === '/control/activate';
+      pathname === '/control/activate' ||
+      pathname === '/control/forgot-password' ||
+      pathname === '/control/reset-password';
 
     if (!isStaffAuthPage && !staffAuthenticated) {
       const loginUrl = new URL('/control/login', request.url);

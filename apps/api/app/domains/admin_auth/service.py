@@ -3,12 +3,18 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.domains.admin_auth.auth_models import AdminMfaCredential, AdminSession
+from app.domains.admin_auth.auth_models import (
+    AdminAuthChallenge,
+    AdminCredential,
+    AdminMfaCredential,
+    AdminRecoveryCode,
+    AdminSession,
+)
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
 from app.domains.admin_auth.repository import AdminUserRepository
 
@@ -191,6 +197,96 @@ class AdminUserService:
         await self.db.commit()
         await self.db.refresh(admin_user)
         return admin_user
+
+    async def unlock_staff_user(self, admin_user_id: str) -> AdminUser:
+        """Clear a temporary password lock without changing the password."""
+
+        admin_user = await self._get_locked_admin(admin_user_id)
+        if admin_user.status not in {AdminUserStatus.ACTIVE, AdminUserStatus.SUSPENDED}:
+            raise AdminAuthError("Only an active or suspended staff identity can be unlocked.", 409)
+
+        credential_result = await self.db.execute(
+            select(AdminCredential)
+            .where(AdminCredential.admin_user_id == admin_user_id)
+            .with_for_update()
+        )
+        credential = credential_result.scalar_one_or_none()
+        if credential is None:
+            raise AdminAuthError("This staff identity has no password credential yet.", 409)
+
+        credential.failed_attempts = 0
+        credential.locked_until = None
+        await self.db.commit()
+        await self.db.refresh(admin_user)
+        return admin_user
+
+    async def reset_staff_account(self, admin_user_id: str) -> AdminUser:
+        """Return a staff identity to the invitation state, discarding credentials.
+
+        This is the controlled recovery path for a lost authenticator, lost
+        recovery codes, a forgotten password, or an activation window that
+        expired while the identity was pending activation.
+        """
+
+        admin_user = await self._get_locked_admin(admin_user_id)
+        if admin_user.status == AdminUserStatus.DISABLED:
+            raise AdminAuthError(
+                "Reactivate this staff identity before resetting its credentials.",
+                409,
+            )
+
+        now = datetime.now(UTC)
+
+        await self.db.execute(
+            delete(AdminCredential).where(AdminCredential.admin_user_id == admin_user_id)
+        )
+        await self.db.execute(
+            delete(AdminMfaCredential).where(AdminMfaCredential.admin_user_id == admin_user_id)
+        )
+        await self.db.execute(
+            delete(AdminRecoveryCode).where(AdminRecoveryCode.admin_user_id == admin_user_id)
+        )
+        await self.db.execute(
+            update(AdminAuthChallenge)
+            .where(
+                AdminAuthChallenge.admin_user_id == admin_user_id,
+                AdminAuthChallenge.consumed_at.is_(None),
+                AdminAuthChallenge.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        )
+        await self.db.execute(
+            update(AdminSession)
+            .where(
+                AdminSession.admin_user_id == admin_user_id,
+                AdminSession.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        )
+
+        if admin_user.status != AdminUserStatus.INVITED:
+            admin_user.status = AdminUserStatus.INVITED
+
+        admin_user.activated_at = None
+        admin_user.suspended_at = None
+        admin_user.disabled_at = None
+
+        await self.db.commit()
+        await self.db.refresh(admin_user)
+        return admin_user
+
+    async def list_staff(
+        self,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+        status: str | None = None,
+    ) -> list[AdminUser]:
+        return await self.repository.list_staff(
+            limit=limit,
+            offset=offset,
+            status=status,
+        )
 
     async def get_active_principal(self, admin_user_id: str) -> AdminUser:
         admin_user = await self.repository.get_active(admin_user_id)

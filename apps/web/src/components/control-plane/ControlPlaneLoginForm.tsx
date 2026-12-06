@@ -6,6 +6,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
@@ -398,6 +399,15 @@ export function ControlPlaneLoginForm() {
                 aria-hidden="true"
               />
             </Button>
+
+            <p className="text-center text-body">
+              <Link
+                href="/control/forgot-password"
+                className={buttonStyles({ variant: 'link' })}
+              >
+                Forgot your password?
+              </Link>
+            </p>
           </form>
         ) : (
           <form onSubmit={submitCode} className="space-y-4">

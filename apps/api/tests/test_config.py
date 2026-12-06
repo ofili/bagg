@@ -10,6 +10,7 @@ from app.core.config import (
 OTP_HASH_SECRET = ("independent-otp-secret-with-at-least-32-chars",)
 INTERNAL_JOB_TOKEN = ("test-internal-job-token",)
 EMAIL_ENCRYPTION_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+ADMIN_MFA_ENCRYPTION_KEY = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB="
 
 
 def test_development_allows_local_defaults():
@@ -56,6 +57,7 @@ def test_production_accepts_non_default_secrets():
         INTERNAL_JOB_TOKEN="production-internal-job-token",
         OTP_HASH_SECRET="production-otp-hash-secret-123456789",
         EMAIL_ENCRYPTION_KEY=EMAIL_ENCRYPTION_KEY,
+        ADMIN_MFA_ENCRYPTION_KEY=ADMIN_MFA_ENCRYPTION_KEY,
     )
 
     assert settings.ENVIRONMENT == "Production"
@@ -125,6 +127,7 @@ def test_production_accepts_independent_otp_secret():
         INTERNAL_JOB_TOKEN="test-internal-job-token",
         OTP_HASH_SECRET=("independent-otp-secret-with-at-least-32-chars"),
         EMAIL_ENCRYPTION_KEY=EMAIL_ENCRYPTION_KEY,
+        ADMIN_MFA_ENCRYPTION_KEY=ADMIN_MFA_ENCRYPTION_KEY,
     )
 
     assert settings.OTP_HASH_SECRET is not None

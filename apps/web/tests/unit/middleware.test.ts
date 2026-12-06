@@ -165,6 +165,15 @@ describe('staff session boundary', () => {
       passesThrough(proxy(request('/control/login'))),
     ).toBe(true);
   });
+
+  it('allows the staff password recovery pages without a session', () => {
+    for (const route of [
+      '/control/forgot-password',
+      '/control/reset-password?token=abc123',
+    ]) {
+      expect(passesThrough(proxy(request(route))), route).toBe(true);
+    }
+  });
 });
 
 describe('every response', () => {
