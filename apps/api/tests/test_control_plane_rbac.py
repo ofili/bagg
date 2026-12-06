@@ -291,9 +291,9 @@ async def test_assigner_cannot_grant_permissions_they_do_not_hold(db_session):
     await assign_role(
         db_session,
         target_admin_id=support_staff.id,
-        role_key="support",
+        role_key="platform_admin",
         assigned_by_admin_id=owner.id,
-        reason="Customer support access.",
+        reason="Delegated role-management access.",
     )
     await db_session.flush()
 
@@ -304,6 +304,141 @@ async def test_assigner_cannot_grant_permissions_they_do_not_hold(db_session):
             role_key="platform_admin",
             assigned_by_admin_id=support_staff.id,
             reason="Privilege escalation regression test.",
+        )
+
+
+@pytest.mark.asyncio
+async def test_staff_without_role_management_permission_cannot_assign(db_session):
+    await seed_role_catalogue(db_session)
+    owner = await create_staff(db_session)
+    analyst = await create_staff(db_session)
+    target = await create_staff(db_session)
+
+    await bootstrap_platform_owner(db_session, target_admin_id=owner.id)
+    await db_session.flush()
+
+    await assign_role(
+        db_session,
+        target_admin_id=analyst.id,
+        role_key="analyst",
+        assigned_by_admin_id=owner.id,
+        reason="Read-only analytics access.",
+    )
+    await db_session.flush()
+
+    with pytest.raises(RBACError, match="staff.roles.manage"):
+        await assign_role(
+            db_session,
+            target_admin_id=target.id,
+            role_key="analyst",
+            assigned_by_admin_id=analyst.id,
+            reason="Unauthorized role assignment.",
+        )
+
+
+@pytest.mark.asyncio
+async def test_staff_without_role_management_permission_cannot_revoke(db_session):
+    await seed_role_catalogue(db_session)
+    owner = await create_staff(db_session)
+    analyst = await create_staff(db_session)
+    target = await create_staff(db_session)
+
+    await bootstrap_platform_owner(db_session, target_admin_id=owner.id)
+    await db_session.flush()
+
+    assignment = await assign_role(
+        db_session,
+        target_admin_id=target.id,
+        role_key="analyst",
+        assigned_by_admin_id=owner.id,
+        reason="Read-only analytics access.",
+    )
+    await assign_role(
+        db_session,
+        target_admin_id=analyst.id,
+        role_key="analyst",
+        assigned_by_admin_id=owner.id,
+        reason="Read-only analytics access.",
+    )
+    await db_session.flush()
+
+    with pytest.raises(RBACError, match="staff.roles.manage"):
+        await revoke_role(
+            db_session,
+            assignment_id=assignment.id,
+            revoked_by_admin_id=analyst.id,
+            reason="Unauthorized role revocation.",
+        )
+
+
+@pytest.mark.asyncio
+async def test_workspace_role_manager_is_limited_to_its_workspace(db_session):
+    await seed_role_catalogue(db_session)
+    owner = await create_staff(db_session)
+    manager = await create_staff(db_session)
+    target = await create_staff(db_session)
+
+    await bootstrap_platform_owner(db_session, target_admin_id=owner.id)
+    await db_session.flush()
+
+    await assign_role(
+        db_session,
+        target_admin_id=manager.id,
+        role_key="platform_admin",
+        assigned_by_admin_id=owner.id,
+        reason="Workspace A role manager.",
+        scope_type="workspace",
+        scope_id="ws_rbac_a",
+    )
+    await db_session.flush()
+
+    assignment = await assign_role(
+        db_session,
+        target_admin_id=target.id,
+        role_key="analyst",
+        assigned_by_admin_id=manager.id,
+        reason="Workspace A analytics access.",
+        scope_type="workspace",
+        scope_id="ws_rbac_a",
+    )
+    await db_session.flush()
+
+    with pytest.raises(RBACError, match="staff.roles.manage"):
+        await assign_role(
+            db_session,
+            target_admin_id=target.id,
+            role_key="analyst",
+            assigned_by_admin_id=manager.id,
+            reason="Cross-workspace assignment must be denied.",
+            scope_type="workspace",
+            scope_id="ws_rbac_b",
+        )
+
+    await revoke_role(
+        db_session,
+        assignment_id=assignment.id,
+        revoked_by_admin_id=manager.id,
+        reason="Workspace A access ended.",
+    )
+    await db_session.flush()
+
+    other_workspace_assignment = await assign_role(
+        db_session,
+        target_admin_id=target.id,
+        role_key="analyst",
+        assigned_by_admin_id=owner.id,
+        reason="Workspace B analytics access.",
+        scope_type="workspace",
+        scope_id="ws_rbac_b",
+    )
+    await db_session.flush()
+
+    with pytest.raises(RBACError, match="staff.roles.manage"):
+        await revoke_role(
+            db_session,
+            assignment_id=other_workspace_assignment.id,
+            revoked_by_admin_id=manager.id,
+            reason="Cross-workspace revocation must be denied.",
         )
 
 

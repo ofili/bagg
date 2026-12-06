@@ -229,6 +229,17 @@ async def assign_role(
     permissions = await _role_permissions(db, role.id)
 
     repository = RBACRepository(db)
+    if not await repository.has_permission(
+        admin_user_id=assigner.id,
+        permission_key="staff.roles.manage",
+        scope_type=scope_type,
+        scope_id=scope_id,
+    ):
+        raise RBACError(
+            "You do not have staff.roles.manage permission at the requested scope.",
+            403,
+        )
+
     for permission_key in permissions:
         if not await repository.has_permission(
             admin_user_id=assigner.id,
@@ -316,6 +327,7 @@ async def assign_role(
         after_state={
             "admin_user_id": target.id,
             "role_key": role.key,
+            "permissions": sorted(permissions),
             "scope_type": scope_type,
             "scope_id": scope_id,
             "expires_at": expires_at.isoformat() if expires_at else None,
@@ -640,6 +652,19 @@ async def revoke_role(
     )
     role = role_result.scalar_one()
 
+    repository = RBACRepository(db)
+    if not await repository.has_permission(
+        admin_user_id=actor.id,
+        permission_key="staff.roles.manage",
+        scope_type=assignment.scope_type,
+        scope_id=assignment.scope_id,
+    ):
+        raise RBACError(
+            "You do not have staff.roles.manage permission at the assignment scope.",
+            403,
+        )
+
+    permissions = await _role_permissions(db, role.id)
     now = datetime.now(UTC)
     if (
         role.key == "platform_owner"
@@ -687,6 +712,7 @@ async def revoke_role(
     before_state = {
         "admin_user_id": assignment.admin_user_id,
         "role_key": role.key,
+        "permissions": sorted(permissions),
         "scope_type": assignment.scope_type,
         "scope_id": assignment.scope_id,
         "expires_at": (
