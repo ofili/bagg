@@ -1,10 +1,13 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
+from app.domains.admin_auth.audit import record_admin_auth_event
+from app.domains.admin_auth.auth_service import AdminAuthenticationService
 from app.domains.audit.models import PlatformAuditEvent
 from app.domains.auth.models import User
 from app.domains.control_plane import analytics_service
@@ -14,6 +17,7 @@ from app.domains.control_plane.context import (
 )
 from app.domains.control_plane.rbac.dependencies import require_permission
 from app.domains.control_plane.rbac.service import get_staff_access
+from app.domains.documents.models import DocumentGenerationJob
 from app.domains.entitlements.catalog import ENTITLEMENT_KEYS
 from app.domains.entitlements.governance_schemas import (
     EntitlementOverrideCreate,
@@ -27,6 +31,7 @@ from app.domains.entitlements.service import (
     revoke_entitlement_override,
 )
 from app.domains.workspaces.models import Workspace
+from app.integrations.email_models import EmailOutbox
 from app.jobs.observability import get_background_operations
 
 # Mounted at /control/v1 and temporarily at /control-plane in main.py.
@@ -580,3 +585,172 @@ async def list_platform_audit_events(
         }
         for event in events
     ]
+
+
+@router.get("/operations/failures")
+async def list_operations_failures(
+    response: Response,
+    limit: int = Query(default=25, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(
+        require_permission("control_plane.operations.read")
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    failed_emails = (
+        await db.execute(
+            select(EmailOutbox)
+            .where(EmailOutbox.status == "failed")
+            .order_by(EmailOutbox.created_at.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+
+    failed_jobs = (
+        await db.execute(
+            select(DocumentGenerationJob)
+            .where(DocumentGenerationJob.status == "failed")
+            .order_by(DocumentGenerationJob.created_at.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+
+    return {
+        "emails": [
+            {
+                "id": email.id,
+                "message_type": email.message_type,
+                "aggregate_id": email.aggregate_id,
+                "status": email.status,
+                "attempts": email.attempts,
+                "last_error_code": email.last_error_code,
+                "failed_at": email.failed_at,
+                "created_at": email.created_at,
+            }
+            for email in failed_emails
+        ],
+        "document_jobs": [
+            {
+                "id": job.id,
+                "workspace_id": job.workspace_id,
+                "document_type": job.document_type,
+                "source_id": job.source_id,
+                "status": job.status,
+                "attempts": job.attempts,
+                "last_error_code": job.last_error_code,
+                "created_at": job.created_at,
+            }
+            for job in failed_jobs
+        ],
+    }
+
+
+@router.post("/operations/communications/{email_id}/retry")
+async def retry_failed_communication(
+    email_id: str,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(
+        require_permission("communications.retry")
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+    email = (
+        await db.execute(
+            select(EmailOutbox).where(EmailOutbox.id == email_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if email is None:
+        raise HTTPException(status_code=404, detail="Communication record not found.")
+    if email.status != "failed":
+        raise HTTPException(
+            status_code=409,
+            detail="Only failed communications can be retried.",
+        )
+
+    now = datetime.now(UTC)
+    email.status = "pending"
+    email.available_at = now
+    email.locked_at = None
+    email.locked_by = None
+    email.failed_at = None
+    await record_admin_auth_event(
+        db,
+        action="admin.operations.communication_retried",
+        target_type="email_outbox",
+        target_id=email.id,
+        actor_id=context.staff.id,
+        metadata={"message_type": email.message_type},
+        correlation_id=context.correlation_id,
+    )
+    await db.commit()
+    return {"message": "Communication queued for retry."}
+
+
+@router.post("/operations/jobs/{job_id}/retry")
+async def retry_failed_document_job(
+    job_id: str,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(
+        require_permission("automation.jobs.retry")
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+    job = (
+        await db.execute(
+            select(DocumentGenerationJob)
+            .where(DocumentGenerationJob.id == job_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if job is None:
+        raise HTTPException(status_code=404, detail="Document job not found.")
+    if job.status != "failed":
+        raise HTTPException(
+            status_code=409,
+            detail="Only failed jobs can be retried.",
+        )
+
+    now = datetime.now(UTC)
+    job.status = "pending"
+    job.available_at = now
+    job.locked_at = None
+    job.locked_by = None
+    job.claim_token = None
+    await record_admin_auth_event(
+        db,
+        action="admin.operations.job_retried",
+        target_type="document_generation_job",
+        target_id=job.id,
+        actor_id=context.staff.id,
+        metadata={
+            "document_type": job.document_type,
+            "workspace_id": job.workspace_id,
+        },
+        correlation_id=context.correlation_id,
+    )
+    await db.commit()
+    return {"message": "Document job queued for retry."}
+
+
+@router.get("/settings")
+async def get_control_plane_settings(
+    response: Response,
+    context: ControlRequestContext = Depends(
+        require_permission("platform.settings.manage")
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "environment": settings.ENVIRONMENT,
+        "admin_email_domain": settings.control_plane_admin_email_domain,
+        "session_hours": AdminAuthenticationService.SESSION_HOURS,
+        "max_password_failures": AdminAuthenticationService.MAX_PASSWORD_FAILURES,
+        "password_lock_minutes": AdminAuthenticationService.PASSWORD_LOCK_MINUTES,
+        "password_reset_minutes": AdminAuthenticationService.PASSWORD_RESET_MINUTES,
+        "owner_recovery_configured": bool(
+            settings.CONTROL_PLANE_OWNER_RECOVERY_TOKEN
+        ),
+    }

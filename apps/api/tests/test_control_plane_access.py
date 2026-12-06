@@ -192,3 +192,42 @@ async def test_control_plane_workspace_lookup_and_detail(db_session):
             "/control/v1/workspaces/ws_missing_phase_one",
         )
         assert missing_response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_control_plane_operations_retry_and_settings(db_session):
+    from app.integrations.email_models import EmailOutbox
+
+    failed_email = EmailOutbox(
+        message_type="invoice_sent",
+        aggregate_id="inv_retry_1",
+        status="failed",
+        attempts=3,
+        last_error_code="smtp_timeout",
+    )
+    db_session.add(failed_email)
+    await db_session.commit()
+
+    email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await authenticate_staff(client, email)
+
+        failures_response = await client.get("/control/v1/operations/failures")
+        assert failures_response.status_code == 200, failures_response.text
+        failures = failures_response.json()
+        assert any(item["id"] == failed_email.id for item in failures["emails"])
+
+        retry_response = await client.post(
+            f"/control/v1/operations/communications/{failed_email.id}/retry",
+        )
+        assert retry_response.status_code == 200, retry_response.text
+
+        settings_response = await client.get("/control/v1/settings")
+        assert settings_response.status_code == 200, settings_response.text
+        settings_body = settings_response.json()
+        assert "admin_email_domain" in settings_body
+        assert "session_hours" in settings_body
