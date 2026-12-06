@@ -139,3 +139,56 @@ async def test_entitlement_override_creation_returns_404_for_missing_workspace()
     assert body["error"]["details"] is None
     assert body["request_id"] == response.headers["x-request-id"]
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
+async def test_control_plane_workspace_lookup_and_detail(db_session):
+    from app.domains.auth.models import User
+    from app.domains.workspaces.models import Workspace
+
+    owner = User(
+        email=f"owner-{uuid.uuid4().hex[:12]}@example.com",
+        full_name="Phase One Owner",
+        is_active=True,
+    )
+    db_session.add(owner)
+    await db_session.flush()
+
+    workspace = Workspace(
+        owner_id=owner.id,
+        name="Phase One",
+        business_name="Studio Phase One",
+    )
+    db_session.add(workspace)
+    await db_session.commit()
+    email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await authenticate_staff(client, email, db=db_session)
+
+        list_response = await client.get(
+            "/control/v1/workspaces",
+            params={"q": "Phase One"},
+        )
+        assert list_response.status_code == 200, list_response.text
+        listed = list_response.json()
+        assert any(item["id"] == workspace.id for item in listed)
+
+        detail_response = await client.get(
+            f"/control/v1/workspaces/{workspace.id}",
+        )
+        assert detail_response.status_code == 200, detail_response.text
+        detail = detail_response.json()
+        assert detail["id"] == workspace.id
+        assert detail["business_name"] == "Studio Phase One"
+        assert "entitlements" in detail
+        assert "available_entitlement_keys" in detail
+        assert "subscription" in detail
+
+        missing_response = await client.get(
+            "/control/v1/workspaces/ws_missing_phase_one",
+        )
+        assert missing_response.status_code == 404

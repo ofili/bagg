@@ -40,6 +40,11 @@ const CONTROL_PLANE_NAV_ITEMS: NavItem[] = [
     defaultVisible: true,
   },
   {
+    href: '/control/workspaces',
+    label: 'Workspaces',
+    permission: 'workspaces.read',
+  },
+  {
     href: '/control/staff',
     label: 'Staff accounts',
     permission: 'staff.accounts.manage',

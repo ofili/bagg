@@ -1,11 +1,12 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.domains.audit.models import PlatformAuditEvent
+from app.domains.auth.models import User
 from app.domains.control_plane import analytics_service
 from app.domains.control_plane.context import (
     ControlRequestContext,
@@ -13,16 +14,19 @@ from app.domains.control_plane.context import (
 )
 from app.domains.control_plane.rbac.dependencies import require_permission
 from app.domains.control_plane.rbac.service import get_staff_access
+from app.domains.entitlements.catalog import ENTITLEMENT_KEYS
 from app.domains.entitlements.governance_schemas import (
     EntitlementOverrideCreate,
     EntitlementOverrideResponse,
     EntitlementOverrideRevoke,
 )
 from app.domains.entitlements.service import (
+    get_workspace_entitlements,
     grant_entitlement_override,
     list_entitlement_overrides,
     revoke_entitlement_override,
 )
+from app.domains.workspaces.models import Workspace
 from app.jobs.observability import get_background_operations
 
 # Mounted at /control/v1 and temporarily at /control-plane in main.py.
@@ -277,6 +281,114 @@ async def analytics_events(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/workspaces")
+async def list_control_plane_workspaces(
+    response: Response,
+    q: str | None = Query(default=None, max_length=120),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(
+        require_permission("workspaces.read")
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    statement = (
+        select(Workspace, User)
+        .join(User, User.id == Workspace.owner_id)
+        .order_by(Workspace.created_at.desc(), Workspace.id.desc())
+    )
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        statement = statement.where(
+            or_(
+                Workspace.id.ilike(pattern),
+                Workspace.name.ilike(pattern),
+                Workspace.business_name.ilike(pattern),
+                User.email.ilike(pattern),
+                User.full_name.ilike(pattern),
+            )
+        )
+
+    rows = (await db.execute(statement.offset(offset).limit(limit))).all()
+    return [
+        {
+            "id": workspace.id,
+            "name": workspace.name,
+            "business_name": workspace.business_name,
+            "country": workspace.country,
+            "default_currency": workspace.default_currency,
+            "tier": workspace.tier,
+            "onboarding_completed": workspace.onboarding_completed,
+            "created_at": workspace.created_at,
+            "owner": {
+                "id": owner.id,
+                "email": owner.email,
+                "full_name": owner.full_name,
+                "is_active": owner.is_active,
+            },
+        }
+        for workspace, owner in rows
+    ]
+
+
+@router.get("/workspaces/{workspace_id}")
+async def get_control_plane_workspace(
+    workspace_id: str,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(
+        require_permission(
+            "workspaces.read",
+            scope_type="workspace",
+            scope_id_param="workspace_id",
+        )
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    row = (
+        await db.execute(
+            select(Workspace, User)
+            .join(User, User.id == Workspace.owner_id)
+            .where(Workspace.id == workspace_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+
+    workspace, owner = row
+    resolution = await get_workspace_entitlements(db=db, workspace=workspace)
+    return {
+        "id": workspace.id,
+        "name": workspace.name,
+        "business_name": workspace.business_name,
+        "country": workspace.country,
+        "timezone": workspace.timezone,
+        "default_currency": workspace.default_currency,
+        "tier": workspace.tier,
+        "onboarding_completed": workspace.onboarding_completed,
+        "created_at": workspace.created_at,
+        "owner": {
+            "id": owner.id,
+            "email": owner.email,
+            "full_name": owner.full_name,
+            "is_active": owner.is_active,
+        },
+        "subscription": {
+            "plan": resolution["plan"],
+            "subscription_status": resolution["subscription_status"],
+            "access_source": resolution["access_source"],
+            "is_paid": resolution["is_paid"],
+            "in_grace_period": resolution["in_grace_period"],
+            "current_period_end": resolution["current_period_end"],
+        },
+        "entitlements": resolution["entitlements"],
+        "available_entitlement_keys": sorted(ENTITLEMENT_KEYS),
+    }
 
 
 @router.get(
