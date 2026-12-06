@@ -45,6 +45,7 @@ async def list_roles(
 
     return [
         {
+            "id": role.id,
             "key": role.key,
             "name": role.name,
             "description": role.description,

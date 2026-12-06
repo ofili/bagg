@@ -55,6 +55,25 @@ type Message = {
   message: string;
 };
 
+type RoleOption = {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+};
+
+type RoleAssignment = {
+  id: string;
+  admin_user_id: string;
+  role_id: string;
+  scope_type: string;
+  scope_id: string | null;
+  reason: string;
+  assigned_at: string;
+  expires_at: string | null;
+  revoked_at: string | null;
+};
+
 const ROLE_OPTIONS = [
   { value: 'support', label: 'Customer Operations' },
   { value: 'operations', label: 'Engineering Operations' },
@@ -119,6 +138,14 @@ export function ControlPlaneStaffAccounts() {
   const [principal, setPrincipal] = useState<StaffPrincipal | null>(
     null,
   );
+  const [roles, setRoles] = useState<RoleOption[]>([]);
+  const [assignments, setAssignments] = useState<RoleAssignment[]>(
+    [],
+  );
+  const [rolesAvailable, setRolesAvailable] = useState(false);
+  const [grantRolesByAccount, setGrantRolesByAccount] = useState<
+    Record<string, string>
+  >({});
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -147,6 +174,23 @@ export function ControlPlaneStaffAccounts() {
       );
 
       setAccounts(result);
+
+      try {
+        const [roleList, assignmentList] = await Promise.all([
+          controlPlaneGetJson<RoleOption[]>('/staff/roles'),
+          controlPlaneGetJson<RoleAssignment[]>(
+            '/staff/roles/assignments',
+          ),
+        ]);
+
+        if (Array.isArray(roleList) && Array.isArray(assignmentList)) {
+          setRoles(roleList);
+          setAssignments(assignmentList);
+          setRolesAvailable(true);
+        }
+      } catch {
+        setRolesAvailable(false);
+      }
     } catch (err) {
       setError(
         readError(err, 'We could not load the staff directory.'),
@@ -249,6 +293,80 @@ export function ControlPlaneStaffAccounts() {
       setError(
         readError(err, `We could not ${label.toLowerCase()}.`),
       );
+    } finally {
+      setActionKey('');
+    }
+  }
+
+  async function grantRole(account: StaffAccount) {
+    if (actionKey) return;
+
+    const roleKey =
+      grantRolesByAccount[account.id] || roles[0]?.key || 'support';
+    const trimmedReason = reason.trim();
+    const effectiveReason =
+      trimmedReason.length >= 5
+        ? trimmedReason
+        : `Assigned ${roleKey} role via staff directory.`;
+
+    const key = `${account.id}:role-grant`;
+    setActionKey(key);
+    setError('');
+    setNotice('');
+
+    try {
+      await controlPlanePostJson('/staff/roles/assignments', {
+        admin_user_id: account.id,
+        role_key: roleKey,
+        reason: effectiveReason,
+        scope_type: 'platform',
+      });
+
+      setNotice(`Role ${roleKey} assigned to ${account.email}.`);
+      await loadAccounts();
+    } catch (err) {
+      setError(readError(err, 'We could not assign that role.'));
+    } finally {
+      setActionKey('');
+    }
+  }
+
+  async function revokeRoleAssignment(
+    account: StaffAccount,
+    assignment: RoleAssignment,
+    roleLabel: string,
+  ) {
+    if (actionKey) return;
+
+    if (
+      !window.confirm(
+        `Revoke ${roleLabel} from ${account.email}?`,
+      )
+    ) {
+      return;
+    }
+
+    const trimmedReason = reason.trim();
+    const effectiveReason =
+      trimmedReason.length >= 5
+        ? trimmedReason
+        : `Revoked ${roleLabel} via staff directory.`;
+
+    const key = `${account.id}:role-revoke:${assignment.id}`;
+    setActionKey(key);
+    setError('');
+    setNotice('');
+
+    try {
+      await controlPlanePostJson(
+        `/staff/roles/assignments/${assignment.id}/revoke`,
+        { reason: effectiveReason },
+      );
+
+      setNotice(`Revoked ${roleLabel} from ${account.email}.`);
+      await loadAccounts();
+    } catch (err) {
+      setError(readError(err, 'We could not revoke that role.'));
     } finally {
       setActionKey('');
     }
@@ -444,6 +562,93 @@ export function ControlPlaneStaffAccounts() {
                           ? account.roles.join(', ')
                           : 'None assigned'}
                       </p>
+
+                      {rolesAvailable && !isSelf && (
+                        <div className="mt-2 space-y-2">
+                          {assignments
+                            .filter(
+                              (assignment) =>
+                                assignment.admin_user_id ===
+                                  account.id &&
+                                assignment.revoked_at === null &&
+                                assignment.scope_type === 'platform',
+                            )
+                            .map((assignment) => {
+                              const matchedRole = roles.find(
+                                (item) =>
+                                  item.id === assignment.role_id,
+                              );
+                              const roleLabel =
+                                matchedRole?.key ||
+                                assignment.role_id;
+
+                              return (
+                                <div
+                                  key={assignment.id}
+                                  className="inline-flex items-center gap-2 mr-2 border-brut-thin border-ink bg-surface-tint px-2 py-1 text-caption font-bold"
+                                >
+                                  <span>{roleLabel}</span>
+                                  <button
+                                    type="button"
+                                    disabled={actionKey !== ''}
+                                    onClick={() =>
+                                      void revokeRoleAssignment(
+                                        account,
+                                        assignment,
+                                        roleLabel,
+                                      )
+                                    }
+                                    className="underline hover:text-danger disabled:opacity-50"
+                                  >
+                                    Revoke
+                                  </button>
+                                </div>
+                              );
+                            })}
+
+                          {account.status === 'active' &&
+                            roles.length > 0 && (
+                              <div className="flex flex-wrap items-end gap-2 pt-1">
+                                <div className="w-56">
+                                  <BaggSelect
+                                    label="Assign role"
+                                    value={
+                                      grantRolesByAccount[
+                                        account.id
+                                      ] || roles[0].key
+                                    }
+                                    options={roles.map((role) => ({
+                                      value: role.key,
+                                      label: role.name || role.key,
+                                    }))}
+                                    onChange={(value) =>
+                                      setGrantRolesByAccount(
+                                        (prev) => ({
+                                          ...prev,
+                                          [account.id]: value,
+                                        }),
+                                      )
+                                    }
+                                    disabled={actionKey !== ''}
+                                  />
+                                </div>
+
+                                <Button
+                                  type="button"
+                                  size="md"
+                                  variant="outline"
+                                  loading={actionFor('role-grant')}
+                                  disabled={actionKey !== ''}
+                                  onClick={() =>
+                                    void grantRole(account)
+                                  }
+                                >
+                                  Assign role
+                                </Button>
+                              </div>
+                            )}
+                        </div>
+                      )}
 
                       <p className="text-caption text-text-muted">
                         Invited {formatTimestamp(account.invited_at)}

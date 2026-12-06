@@ -19,6 +19,49 @@ type StaffPrincipal = {
   status: string;
 };
 
+type ControlPlaneIdentity = {
+  access?: {
+    permissions?: string[];
+  };
+};
+
+type NavItem = {
+  href: string;
+  label: string;
+  permission?: string;
+  defaultVisible?: boolean;
+};
+
+const CONTROL_PLANE_NAV_ITEMS: NavItem[] = [
+  {
+    href: '/control/analytics',
+    label: 'Analytics',
+    permission: 'control_plane.analytics.read',
+    defaultVisible: true,
+  },
+  {
+    href: '/control/staff',
+    label: 'Staff accounts',
+    permission: 'staff.accounts.manage',
+    defaultVisible: true,
+  },
+  {
+    href: '/control/operations',
+    label: 'Operations',
+    permission: 'control_plane.operations.read',
+  },
+  {
+    href: '/control/audit',
+    label: 'Audit log',
+    permission: 'audit.platform.read',
+  },
+  {
+    href: '/control/account/security',
+    label: 'My security',
+    defaultVisible: true,
+  },
+];
+
 export function ControlPlaneShell({
   children,
 }: {
@@ -28,6 +71,9 @@ export function ControlPlaneShell({
   const router = useRouter();
 
   const [staff, setStaff] = useState<StaffPrincipal | null>(null);
+  const [permissions, setPermissions] = useState<string[] | null>(
+    null,
+  );
   const [checking, setChecking] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -40,8 +86,21 @@ export function ControlPlaneShell({
           '/auth/me',
         );
 
-        if (!cancelled) {
-          setStaff(principal);
+        if (cancelled) return;
+        setStaff(principal);
+
+        try {
+          const identity =
+            await controlPlaneGetJson<ControlPlaneIdentity>('/me');
+
+          if (
+            !cancelled &&
+            Array.isArray(identity?.access?.permissions)
+          ) {
+            setPermissions(identity.access.permissions);
+          }
+        } catch {
+          // Optional permission lookup; nav falls back to default items.
         }
       } catch (error) {
         if (cancelled) return;
@@ -150,14 +209,16 @@ export function ControlPlaneShell({
           aria-label="Control Plane navigation"
           className="flex flex-wrap gap-2"
         >
-          {[
-            { href: '/control/analytics', label: 'Analytics' },
-            { href: '/control/staff', label: 'Staff accounts' },
-            {
-              href: '/control/account/security',
-              label: 'My security',
-            },
-          ].map((item) => {
+          {CONTROL_PLANE_NAV_ITEMS.filter((item) => {
+            if (permissions === null) {
+              return Boolean(item.defaultVisible);
+            }
+
+            return (
+              !item.permission ||
+              permissions.includes(item.permission)
+            );
+          }).map((item) => {
             const active = pathname.startsWith(item.href);
 
             return (

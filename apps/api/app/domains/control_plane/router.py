@@ -1,9 +1,11 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.domains.audit.models import PlatformAuditEvent
 from app.domains.control_plane import analytics_service
 from app.domains.control_plane.context import (
     ControlRequestContext,
@@ -415,3 +417,54 @@ async def revoke_workspace_entitlement_override(
             status_code=status_code,
             detail=detail,
         ) from exc
+
+
+@router.get("/audit")
+async def list_platform_audit_events(
+    response: Response,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    action: str | None = Query(default=None, max_length=120),
+    outcome: str | None = Query(
+        default=None,
+        pattern="^(success|failure|denied|partial)$",
+    ),
+    target_id: str | None = Query(default=None, max_length=160),
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(
+        require_permission("audit.platform.read")
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    statement = select(PlatformAuditEvent).order_by(
+        PlatformAuditEvent.occurred_at.desc(),
+        PlatformAuditEvent.id.desc(),
+    )
+    if action:
+        statement = statement.where(PlatformAuditEvent.action == action.strip())
+    if outcome:
+        statement = statement.where(PlatformAuditEvent.outcome == outcome)
+    if target_id:
+        statement = statement.where(
+            PlatformAuditEvent.target_id == target_id.strip()
+        )
+
+    result = await db.execute(statement.offset(offset).limit(limit))
+    events = result.scalars().all()
+    return [
+        {
+            "id": event.id,
+            "actor_type": event.actor_type,
+            "actor_id": event.actor_id,
+            "action": event.action,
+            "target_type": event.target_type,
+            "target_id": event.target_id,
+            "outcome": event.outcome,
+            "reason": event.reason,
+            "metadata": event.metadata_json,
+            "correlation_id": event.correlation_id,
+            "occurred_at": event.occurred_at,
+        }
+        for event in events
+    ]

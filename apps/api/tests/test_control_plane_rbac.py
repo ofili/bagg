@@ -368,4 +368,45 @@ async def test_suspended_owner_does_not_count_as_active_owner(db_session):
             revoked_by_admin_id=active_owner.id,
             reason="Regression: suspended owner must not count.",
         )
-        
+
+
+@pytest.mark.asyncio
+async def test_bootstrap_same_owner_is_idempotent(db_session):
+    await seed_role_catalogue(db_session)
+
+    owner = await create_staff(db_session)
+
+    first_assignment = await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=owner.id,
+    )
+    await db_session.flush()
+
+    # Same owner retry must return the original assignment.
+    second_assignment = await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=owner.id,
+    )
+    await db_session.flush()
+
+    assert second_assignment.id == first_assignment.id
+    assert second_assignment.admin_user_id == owner.id
+
+    role_result = await db_session.execute(
+        select(AdminRole).where(AdminRole.key == "platform_owner")
+    )
+    owner_role = role_result.scalar_one()
+
+    assignments_result = await db_session.execute(
+        select(AdminRoleAssignment).where(
+            AdminRoleAssignment.admin_user_id == owner.id,
+            AdminRoleAssignment.role_id == owner_role.id,
+            AdminRoleAssignment.scope_type == "platform",
+            AdminRoleAssignment.scope_id.is_(None),
+            AdminRoleAssignment.revoked_at.is_(None),
+        )
+    )
+    assignments = assignments_result.scalars().all()
+
+    assert len(assignments) == 1
+    assert assignments[0].id == first_assignment.id

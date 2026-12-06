@@ -20,7 +20,6 @@ const ROOT_LABELS: Record<string, string> = {
   'recurring-invoices': 'Recurring invoices',
   settings: 'Settings',
   profile: 'Profile',
-  'control-plane': 'Control plane',
 };
 
 const DETAIL_FALLBACKS: Record<string, string> = {
@@ -151,9 +150,9 @@ function buildBreadcrumbs(
   }
 
   /*
-   * Nested settings and control-plane routes.
+   * Nested settings routes.
    */
-  if (root === 'settings' || root === 'control-plane') {
+  if (root === 'settings') {
     items.push({
       label: fallbackLabel(rest[0]),
       href: rest.length > 1 ? `/${root}/${rest[0]}` : undefined,
