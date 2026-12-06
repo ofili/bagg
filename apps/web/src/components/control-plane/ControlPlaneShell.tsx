@@ -68,6 +68,12 @@ const CONTROL_PLANE_NAV_GROUPS: Array<{
         group: 'Tenants',
         permission: 'customers.read',
       },
+      {
+        href: '/control/billing',
+        label: 'Billing',
+        group: 'Tenants',
+        permission: 'billing.subscriptions.read',
+      },
     ],
   },
   {

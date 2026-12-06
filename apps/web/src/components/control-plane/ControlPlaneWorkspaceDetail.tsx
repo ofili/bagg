@@ -64,6 +64,29 @@ type WorkspaceDetail = {
   };
 };
 
+type WorkspaceBilling = {
+  credit_balance: number;
+  credit_ledger: Array<{
+    id: string;
+    amount: number;
+    balance_after: number;
+    reason: string;
+    description: string | null;
+    created_at: string;
+  }>;
+  checkouts: Array<{
+    id: string;
+    provider: string;
+    provider_reference: string;
+    purchase_type: string;
+    currency: string;
+    amount_minor: number;
+    status: string;
+    failure_reason: string | null;
+    created_at: string;
+  }>;
+};
+
 type EntitlementOverride = {
   id: string;
   workspace_id: string;
@@ -117,9 +140,14 @@ export function ControlPlaneWorkspaceDetail({
   const [workspace, setWorkspace] = useState<WorkspaceDetail | null>(
     null,
   );
+  const [billing, setBilling] = useState<WorkspaceBilling | null>(null);
   const [overrides, setOverrides] = useState<EntitlementOverride[]>(
     [],
   );
+  const [creditDelta, setCreditDelta] = useState('5');
+  const [creditReason, setCreditReason] = useState('');
+  const [creditBusy, setCreditBusy] = useState(false);
+  const [creditError, setCreditError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -142,17 +170,21 @@ export function ControlPlaneWorkspaceDetail({
     setError('');
 
     try {
-      const [detail, overrideList] = await Promise.all([
+      const [detail, overrideList, billingDetail] = await Promise.all([
         controlPlaneGetJson<WorkspaceDetail>(
           `/workspaces/${workspaceId}`,
         ),
         controlPlaneGetJson<EntitlementOverride[]>(
           `/workspaces/${workspaceId}/entitlement-overrides`,
         ).catch(() => [] as EntitlementOverride[]),
+        controlPlaneGetJson<WorkspaceBilling>(
+          `/workspaces/${workspaceId}/billing`,
+        ).catch(() => null),
       ]);
 
       setWorkspace(detail);
       setOverrides(overrideList);
+      setBilling(billingDetail);
       if (
         detail.available_entitlement_keys.length > 0 &&
         !detail.available_entitlement_keys.includes(overrideKey)
@@ -219,6 +251,46 @@ export function ControlPlaneWorkspaceDetail({
       );
     } finally {
       setGrantBusy(false);
+    }
+  }
+
+  async function submitCreditAdjustment(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+    if (creditBusy) return;
+
+    setCreditError('');
+    setNotice('');
+
+    const delta = Number(creditDelta.trim());
+    if (!Number.isInteger(delta) || delta === 0) {
+      setCreditError('Enter a non-zero whole number of credits.');
+      return;
+    }
+
+    setCreditBusy(true);
+    try {
+      const res = await controlPlanePostJson<{
+        delta: number;
+        balance_after: number;
+      }>(`/workspaces/${workspaceId}/credits/adjust`, {
+        delta,
+        reason: creditReason.trim(),
+      });
+      setNotice(
+        `Adjusted credits by ${res.delta > 0 ? `+${res.delta}` : res.delta}. New balance: ${res.balance_after}.`,
+      );
+      setCreditReason('');
+      await loadWorkspace();
+    } catch (err) {
+      setCreditError(
+        err instanceof ControlPlaneApiError
+          ? err.message
+          : 'We could not adjust credits.',
+      );
+    } finally {
+      setCreditBusy(false);
     }
   }
 
@@ -541,6 +613,77 @@ export function ControlPlaneWorkspaceDetail({
               </ul>
             )}
           </Card>
+
+          {billing && (
+            <Card zone="calm" className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-title-s font-extrabold">
+                  Billing credits &amp; ledger
+                </h2>
+                <span className="border-brut-thin border-ink bg-surface-tint px-3 py-1 text-body font-extrabold">
+                  Balance: {billing.credit_balance}
+                </span>
+              </div>
+
+              {creditError && <Alert variant="error">{creditError}</Alert>}
+
+              <form
+                onSubmit={submitCreditAdjustment}
+                className="grid gap-3 sm:grid-cols-[140px_1fr_auto] sm:items-end"
+              >
+                <TextField
+                  id="credit-delta"
+                  label="Credit delta"
+                  type="number"
+                  required
+                  value={creditDelta}
+                  onChange={(event) =>
+                    setCreditDelta(event.target.value)
+                  }
+                  disabled={creditBusy}
+                />
+                <TextField
+                  id="credit-reason"
+                  label="Adjustment reason"
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  value={creditReason}
+                  onChange={(event) =>
+                    setCreditReason(event.target.value)
+                  }
+                  disabled={creditBusy}
+                />
+                <Button type="submit" loading={creditBusy}>
+                  Adjust credits
+                </Button>
+              </form>
+
+              {billing.credit_ledger.length > 0 && (
+                <ul className="space-y-2">
+                  {billing.credit_ledger.slice(0, 8).map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="flex flex-wrap items-center justify-between gap-2 border-brut-thin border-ink bg-surface p-2 text-caption"
+                    >
+                      <span>
+                        <strong>
+                          {entry.amount > 0
+                            ? `+${entry.amount}`
+                            : entry.amount}
+                        </strong>{' '}
+                        ({entry.reason})
+                        {entry.description ? ` — ${entry.description}` : ''}
+                      </span>
+                      <span className="text-text-muted">
+                        Balance after: {entry.balance_after}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
         </div>
       ) : null}
     </PageContainer>

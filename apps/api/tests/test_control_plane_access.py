@@ -309,3 +309,86 @@ async def test_control_plane_entitlement_catalog_and_customer_lifecycle(db_sessi
         assert reinstate_res.status_code == 200, reinstate_res.text
         after_reinstate = await client.get(f"/control/v1/customers/{customer.id}")
         assert after_reinstate.json()["is_active"] is True
+
+
+@pytest.mark.asyncio
+async def test_control_plane_billing_overview_and_credit_adjustment(db_session):
+    from app.domains.auth.models import User
+    from app.domains.billing.models import BillingCheckout, Subscription
+    from app.domains.workspaces.models import Workspace
+
+    owner = User(
+        email=f"billing-{uuid.uuid4().hex[:12]}@example.com",
+        full_name="Billing Owner",
+        is_active=True,
+    )
+    db_session.add(owner)
+    await db_session.flush()
+
+    workspace = Workspace(
+        owner_id=owner.id,
+        name="Billing WS",
+        business_name="Billing Studio",
+        tier="creator_pro",
+    )
+    db_session.add(workspace)
+    await db_session.flush()
+
+    db_session.add(
+        Subscription(
+            workspace_id=workspace.id,
+            tier="creator_pro",
+            status="active",
+            currency="NGN",
+            amount_minor=150000,
+            billing_interval="monthly",
+            processor="paystack",
+        )
+    )
+    db_session.add(
+        BillingCheckout(
+            workspace_id=workspace.id,
+            provider="paystack",
+            provider_reference=f"ref_{uuid.uuid4().hex[:12]}",
+            purchase_type="subscription",
+            plan_code="creator_pro",
+            currency="NGN",
+            amount_minor=150000,
+            status="failed",
+            failure_reason="Insufficient funds",
+        )
+    )
+    await db_session.commit()
+
+    email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await authenticate_staff(client, email)
+
+        overview_res = await client.get(
+            "/control/v1/billing/overview",
+            params={"q": "Billing Studio"},
+        )
+        assert overview_res.status_code == 200, overview_res.text
+        overview = overview_res.json()
+        assert any(s["workspace_id"] == workspace.id for s in overview["subscriptions"])
+        assert any(c["workspace_id"] == workspace.id for c in overview["checkouts"])
+
+        adjust_res = await client.post(
+            f"/control/v1/workspaces/{workspace.id}/credits/adjust",
+            json={"delta": 10, "reason": "Goodwill compensation."},
+        )
+        assert adjust_res.status_code == 200, adjust_res.text
+        assert adjust_res.json()["balance_after"] == 10
+
+        overdraw_res = await client.post(
+            f"/control/v1/workspaces/{workspace.id}/credits/adjust",
+            json={"delta": -20, "reason": "Invalid overdraw."},
+        )
+        assert overdraw_res.status_code == 409
+
+        ws_billing = await client.get(f"/control/v1/workspaces/{workspace.id}/billing")
+        assert ws_billing.status_code == 200, ws_billing.text
+        assert ws_billing.json()["credit_balance"] == 10

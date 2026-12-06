@@ -11,6 +11,13 @@ from app.domains.admin_auth.audit import record_admin_auth_event
 from app.domains.admin_auth.auth_service import AdminAuthenticationService
 from app.domains.audit.models import PlatformAuditEvent
 from app.domains.auth.models import User, UserSession
+from app.domains.billing.models import (
+    BillingCheckout,
+    CreditLedgerEntry,
+    Subscription,
+    WebhookEvent,
+)
+from app.domains.billing.repository import BillingRepository
 from app.domains.control_plane import analytics_service
 from app.domains.control_plane.context import (
     ControlRequestContext,
@@ -1016,3 +1023,296 @@ async def revoke_control_plane_customer_sessions(
     )
     await db.commit()
     return {"message": f"Revoked {count} active customer session{'s' if count != 1 else ''}."}
+
+
+class CreditAdjustmentRequest(BaseModel):
+    delta: int = Field(ge=-10000, le=10000)
+    reason: str = Field(min_length=5, max_length=500)
+
+
+@router.get("/billing/overview")
+async def get_control_plane_billing_overview(
+    response: Response,
+    q: str | None = Query(default=None, max_length=120),
+    subscription_status: str | None = Query(
+        default=None,
+        pattern="^(active|past_due|canceled|downgraded)$",
+    ),
+    checkout_status: str | None = Query(default=None, max_length=24),
+    limit: int = Query(default=25, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(
+        require_permission("billing.subscriptions.read")
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    sub_stmt = (
+        select(Subscription, Workspace)
+        .join(Workspace, Workspace.id == Subscription.workspace_id)
+        .order_by(Subscription.updated_at.desc())
+        .limit(limit)
+    )
+    if subscription_status:
+        sub_stmt = sub_stmt.where(Subscription.status == subscription_status)
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        sub_stmt = sub_stmt.where(
+            or_(
+                Workspace.id.ilike(pattern),
+                Workspace.business_name.ilike(pattern),
+                Subscription.processor_subscription_code.ilike(pattern),
+            )
+        )
+
+    subscriptions = (await db.execute(sub_stmt)).all()
+
+    co_stmt = (
+        select(BillingCheckout, Workspace)
+        .join(Workspace, Workspace.id == BillingCheckout.workspace_id)
+        .order_by(BillingCheckout.created_at.desc())
+        .limit(limit)
+    )
+    if checkout_status and checkout_status.strip():
+        co_stmt = co_stmt.where(BillingCheckout.status == checkout_status.strip())
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        co_stmt = co_stmt.where(
+            or_(
+                Workspace.id.ilike(pattern),
+                Workspace.business_name.ilike(pattern),
+                BillingCheckout.provider_reference.ilike(pattern),
+                BillingCheckout.provider_transaction_id.ilike(pattern),
+            )
+        )
+
+    checkouts = (await db.execute(co_stmt)).all()
+
+    webhooks = (
+        await db.execute(
+            select(WebhookEvent)
+            .where(
+                or_(
+                    WebhookEvent.processed.is_(False),
+                    WebhookEvent.error_message.is_not(None),
+                )
+            )
+            .order_by(WebhookEvent.created_at.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+
+    return {
+        "subscriptions": [
+            {
+                "id": sub.id,
+                "workspace_id": sub.workspace_id,
+                "business_name": ws.business_name,
+                "tier": sub.tier,
+                "status": sub.status,
+                "plan_code": sub.plan_code,
+                "currency": sub.currency,
+                "amount_minor": sub.amount_minor,
+                "billing_interval": sub.billing_interval,
+                "processor": sub.processor,
+                "processor_subscription_code": sub.processor_subscription_code,
+                "current_period_end": sub.current_period_end,
+                "cancel_at_period_end": sub.cancel_at_period_end,
+                "dunning_attempts": sub.dunning_attempts,
+                "updated_at": sub.updated_at,
+            }
+            for sub, ws in subscriptions
+        ],
+        "checkouts": [
+            {
+                "id": co.id,
+                "workspace_id": co.workspace_id,
+                "business_name": ws.business_name,
+                "provider": co.provider,
+                "provider_reference": co.provider_reference,
+                "provider_transaction_id": co.provider_transaction_id,
+                "purchase_type": co.purchase_type,
+                "plan_code": co.plan_code,
+                "pack_code": co.pack_code,
+                "currency": co.currency,
+                "amount_minor": co.amount_minor,
+                "status": co.status,
+                "failure_reason": co.failure_reason,
+                "paid_at": co.paid_at,
+                "created_at": co.created_at,
+            }
+            for co, ws in checkouts
+        ],
+        "webhook_issues": [
+            {
+                "id": wh.id,
+                "processor": wh.processor,
+                "event_type": wh.event_type,
+                "processed": wh.processed,
+                "error_message": wh.error_message,
+                "created_at": wh.created_at,
+            }
+            for wh in webhooks
+        ],
+    }
+
+
+@router.get("/workspaces/{workspace_id}/billing")
+async def get_workspace_billing(
+    workspace_id: str,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(
+        require_permission(
+            "billing.subscriptions.read",
+            scope_type="workspace",
+            scope_id_param="workspace_id",
+        )
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    workspace = (
+        await db.execute(select(Workspace).where(Workspace.id == workspace_id))
+    ).scalar_one_or_none()
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+
+    repo = BillingRepository(db)
+    subscription = await repo.get_subscription(workspace_id)
+    credit_balance = await repo.get_credit_balance(workspace_id)
+    ledger = await repo.list_credit_history(workspace_id, limit=25)
+    checkouts = (
+        await db.execute(
+            select(BillingCheckout)
+            .where(BillingCheckout.workspace_id == workspace_id)
+            .order_by(BillingCheckout.created_at.desc())
+            .limit(25)
+        )
+    ).scalars().all()
+
+    return {
+        "workspace_id": workspace_id,
+        "subscription": (
+            {
+                "id": subscription.id,
+                "tier": subscription.tier,
+                "status": subscription.status,
+                "plan_code": subscription.plan_code,
+                "currency": subscription.currency,
+                "amount_minor": subscription.amount_minor,
+                "billing_interval": subscription.billing_interval,
+                "processor": subscription.processor,
+                "processor_subscription_code": subscription.processor_subscription_code,
+                "current_period_end": subscription.current_period_end,
+                "cancel_at_period_end": subscription.cancel_at_period_end,
+                "dunning_attempts": subscription.dunning_attempts,
+            }
+            if subscription
+            else None
+        ),
+        "credit_balance": credit_balance,
+        "credit_ledger": [
+            {
+                "id": entry.id,
+                "amount": entry.amount,
+                "balance_after": entry.balance_after,
+                "reason": entry.reason,
+                "description": entry.description,
+                "reference": entry.reference,
+                "created_at": entry.created_at,
+            }
+            for entry in ledger
+        ],
+        "checkouts": [
+            {
+                "id": co.id,
+                "provider": co.provider,
+                "provider_reference": co.provider_reference,
+                "provider_transaction_id": co.provider_transaction_id,
+                "purchase_type": co.purchase_type,
+                "plan_code": co.plan_code,
+                "pack_code": co.pack_code,
+                "currency": co.currency,
+                "amount_minor": co.amount_minor,
+                "status": co.status,
+                "failure_reason": co.failure_reason,
+                "paid_at": co.paid_at,
+                "created_at": co.created_at,
+            }
+            for co in checkouts
+        ],
+    }
+
+
+@router.post("/workspaces/{workspace_id}/credits/adjust")
+async def adjust_workspace_credits(
+    workspace_id: str,
+    payload: CreditAdjustmentRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(
+        require_permission(
+            "billing.credits.adjust",
+            scope_type="workspace",
+            scope_id_param="workspace_id",
+        )
+    ),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    if payload.delta == 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Credit adjustment delta cannot be zero.",
+        )
+
+    reason_text = payload.reason.strip()
+    if len(reason_text) < 5:
+        raise HTTPException(status_code=422, detail="A meaningful reason is required.")
+
+    repo = BillingRepository(db)
+    workspace = await repo.lock_workspace(workspace_id)
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+
+    current_balance = await repo.get_credit_balance(workspace_id)
+    new_balance = current_balance + payload.delta
+    if new_balance < 0:
+        raise HTTPException(
+            status_code=409,
+            detail="Credit balance cannot drop below zero.",
+        )
+
+    entry = CreditLedgerEntry(
+        workspace_id=workspace_id,
+        amount=payload.delta,
+        balance_after=new_balance,
+        reason="admin_adjustment",
+        description=reason_text,
+        reference=f"adm:{context.staff.id}",
+    )
+    db.add(entry)
+    await db.flush()
+
+    await record_admin_auth_event(
+        db,
+        action="admin.billing.credits_adjusted",
+        target_type="workspace",
+        target_id=workspace_id,
+        actor_id=context.staff.id,
+        reason=reason_text,
+        metadata={
+            "delta": payload.delta,
+            "balance_after": new_balance,
+            "entry_id": entry.id,
+        },
+        correlation_id=context.correlation_id,
+    )
+    await db.commit()
+    return {
+        "workspace_id": workspace_id,
+        "entry_id": entry.id,
+        "delta": payload.delta,
+        "balance_after": new_balance,
+    }
