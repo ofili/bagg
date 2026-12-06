@@ -368,7 +368,14 @@ class AdminAuthenticationService:
 
         await self._issue_password_reset(admin, actor_id=None, actor_type="system")
 
-    async def send_password_reset(self, *, admin_user_id: str, actor_id: str) -> None:
+    async def send_password_reset(
+        self,
+        *,
+        admin_user_id: str,
+        actor_id: str,
+        reason: str | None = None,
+        correlation_id: str | None = None,
+    ) -> None:
         result = await self.db.execute(
             select(AdminUser).where(AdminUser.id == admin_user_id).with_for_update()
         )
@@ -381,7 +388,13 @@ class AdminAuthenticationService:
                 409,
             )
 
-        await self._issue_password_reset(admin, actor_id=actor_id, actor_type="admin")
+        await self._issue_password_reset(
+            admin,
+            actor_id=actor_id,
+            actor_type="admin",
+            reason=reason,
+            correlation_id=correlation_id,
+        )
 
     async def _issue_password_reset(
         self,
@@ -389,6 +402,8 @@ class AdminAuthenticationService:
         *,
         actor_id: str | None,
         actor_type: str,
+        reason: str | None = None,
+        correlation_id: str | None = None,
     ) -> None:
         now = datetime.now(UTC)
         raw_token = new_token()
@@ -431,7 +446,9 @@ class AdminAuthenticationService:
             target_id=admin.id,
             actor_id=actor_id,
             actor_type=actor_type,
+            reason=reason,
             metadata={"email": admin.email},
+            correlation_id=correlation_id,
         )
         await self.db.commit()
 

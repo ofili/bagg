@@ -210,16 +210,21 @@ async def authenticate_staff(
     *,
     full_name: str = "Control Plane Staff",
     status: str = "active",
+    role_key: str | None = "platform_owner",
     db: Any | None = None,
 ) -> Any:
     """Create a staff user + session and attach the bagg_admin_session cookie."""
     from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
 
     from app.core.database import AsyncSessionLocal
     from app.domains.admin_auth.auth_models import AdminSession
     from app.domains.admin_auth.crypto import new_token, token_hash
     from app.domains.admin_auth.dependencies import ADMIN_SESSION_COOKIE_NAME
     from app.domains.admin_auth.models import AdminUser, AdminUserStatus
+    from app.domains.control_plane.rbac.models import AdminRole, AdminRoleAssignment
+    from app.domains.control_plane.rbac.service import seed_role_catalogue
 
     now = datetime.now(UTC)
     raw_token = new_token()
@@ -233,6 +238,24 @@ async def authenticate_staff(
         )
         session.add(admin)
         await session.flush()
+
+        if role_key is not None:
+            await seed_role_catalogue(session)
+            role = (
+                await session.execute(
+                    select(AdminRole).where(AdminRole.key == role_key)
+                )
+            ).scalar_one()
+            session.add(
+                AdminRoleAssignment(
+                    admin_user_id=admin.id,
+                    role_id=role.id,
+                    scope_type="platform",
+                    scope_id=None,
+                    assigned_by_admin_id=admin.id,
+                    reason="Test staff fixture",
+                )
+            )
 
         staff_session = AdminSession(
             id=token_hash(raw_token),

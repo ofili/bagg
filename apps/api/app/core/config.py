@@ -102,6 +102,11 @@ class Settings(BaseSettings):
     # Empty means no additional address allow-list is applied.
     CONTROL_PLANE_ADMIN_EMAILS: str = ""
 
+    # Break-glass Platform Owner recovery.
+    # Unset means operational recovery is disabled.
+    # Configure through deployment secrets, never commit the value.
+    CONTROL_PLANE_OWNER_RECOVERY_TOKEN: str | None = None
+
     # Private document artifact storage
     DOCUMENTS_S3_BUCKET_NAME: str = "bagg-documents"
     DOCUMENTS_S3_REGION: str = "us-east-1"
@@ -181,6 +186,14 @@ class Settings(BaseSettings):
         }:
             raise ValueError(
                 "ADMIN_MFA_ENCRYPTION_KEY must be distinct from other encryption keys"
+            )
+        if (
+            self.CONTROL_PLANE_OWNER_RECOVERY_TOKEN is not None
+            and len(self.CONTROL_PLANE_OWNER_RECOVERY_TOKEN) < 32
+        ):
+            raise ValueError(
+                "CONTROL_PLANE_OWNER_RECOVERY_TOKEN must contain "
+                "at least 32 characters"
             )
         return self
 

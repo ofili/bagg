@@ -328,6 +328,8 @@ async def reset_staff_account(
             detail="Use your own security settings to change your credentials.",
         )
 
+    await _ensure_not_final_owner(db, admin_user_id)
+
     admin = await _get_target(db, admin_user_id)
 
     try:
@@ -373,6 +375,8 @@ async def send_staff_password_reset(
         await AdminAuthenticationService(db).send_password_reset(
             admin_user_id=admin_user_id,
             actor_id=context.staff.id,
+            reason=payload.reason,
+            correlation_id=context.correlation_id,
         )
     except AdminAuthError as exc:
         _raise_service_error(exc)

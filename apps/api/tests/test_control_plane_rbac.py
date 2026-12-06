@@ -61,9 +61,12 @@ async def test_unassigned_staff_has_no_permissions(db_session):
 
     repository = RBACRepository(db_session)
 
-    assert await repository.list_effective_permissions(
-        admin_user_id=staff.id,
-    ) == []
+    assert (
+        await repository.list_effective_permissions(
+            admin_user_id=staff.id,
+        )
+        == []
+    )
 
     assert not await repository.has_permission(
         admin_user_id=staff.id,
@@ -74,9 +77,10 @@ async def test_unassigned_staff_has_no_permissions(db_session):
 @pytest.mark.asyncio
 async def test_platform_owner_receives_explicit_permission_bundle(db_session):
     await seed_role_catalogue(db_session)
+
     owner = await create_staff(
         db_session,
-        status=AdminUserStatus.INVITED,
+        status=AdminUserStatus.ACTIVE,
     )
 
     await bootstrap_platform_owner(
@@ -86,14 +90,48 @@ async def test_platform_owner_receives_explicit_permission_bundle(db_session):
     await db_session.flush()
 
     repository = RBACRepository(db_session)
-    permissions = set(await repository.list_effective_permissions(owner.id))
+    permissions = set(
+        await repository.list_effective_permissions(
+            admin_user_id=owner.id,
+        )
+    )
 
     from app.domains.control_plane.rbac.permissions import PERMISSIONS
 
     assert permissions == set(PERMISSIONS)
     assert await repository.has_permission(
-        owner.id,
-        "staff.roles.manage",
+        admin_user_id=owner.id,
+        permission_key="staff.roles.manage",
+    )
+
+
+@pytest.mark.asyncio
+async def test_invited_platform_owner_has_no_effective_permissions(db_session):
+    await seed_role_catalogue(db_session)
+
+    owner = await create_staff(
+        db_session,
+        status=AdminUserStatus.INVITED,
+    )
+
+    assignment = await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=owner.id,
+    )
+    await db_session.flush()
+
+    repository = RBACRepository(db_session)
+
+    assert assignment.admin_user_id == owner.id
+    assert (
+        await repository.list_effective_permissions(
+            admin_user_id=owner.id,
+        )
+        == []
+    )
+    assert not await repository.has_permission(
+        admin_user_id=owner.id,
+        permission_key="staff.roles.manage",
     )
 
 
@@ -125,20 +163,20 @@ async def test_workspace_assignment_does_not_grant_platform_permission(
     repository = RBACRepository(db_session)
 
     assert await repository.has_permission(
-        target.id,
-        "customers.read",
+        admin_user_id=target.id,
+        permission_key="customers.read",
         scope_type="workspace",
         scope_id="ws_rbac_test",
     )
     assert not await repository.has_permission(
-        target.id,
-        "customers.read",
+        admin_user_id=target.id,
+        permission_key="customers.read",
         scope_type="workspace",
         scope_id="ws_other",
     )
     assert not await repository.has_permission(
-        target.id,
-        "customers.read",
+        admin_user_id=target.id,
+        permission_key="customers.read",
         scope_type="platform",
     )
     assert assignment.scope_id == "ws_rbac_test"
@@ -167,8 +205,8 @@ async def test_revoked_assignment_removes_effective_permissions(db_session):
 
     repository = RBACRepository(db_session)
     assert await repository.has_permission(
-        target.id,
-        "control_plane.analytics.read",
+        admin_user_id=target.id,
+        permission_key="control_plane.analytics.read",
     )
 
     await revoke_role(
@@ -180,8 +218,8 @@ async def test_revoked_assignment_removes_effective_permissions(db_session):
     await db_session.flush()
 
     assert not await repository.has_permission(
-        target.id,
-        "control_plane.analytics.read",
+        admin_user_id=target.id,
+        permission_key="control_plane.analytics.read",
     )
 
 
@@ -211,8 +249,8 @@ async def test_expired_assignment_is_not_effective(db_session):
 
     repository = RBACRepository(db_session)
     assert not await repository.has_permission(
-        staff.id,
-        "control_plane.analytics.read",
+        admin_user_id=staff.id,
+        permission_key="control_plane.analytics.read",
     )
 
 
@@ -287,3 +325,47 @@ async def test_final_platform_owner_cannot_be_revoked(db_session):
             revoked_by_admin_id=owner.id,
             reason="Attempt to remove the final owner.",
         )
+
+
+@pytest.mark.asyncio
+async def test_suspended_owner_does_not_count_as_active_owner(db_session):
+    await seed_role_catalogue(db_session)
+
+    active_owner = await create_staff(db_session)
+    suspended_owner = await create_staff(
+        db_session,
+        status=AdminUserStatus.SUSPENDED,
+    )
+
+    active_assignment = await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=active_owner.id,
+    )
+
+    await db_session.flush()
+
+    # Create a second owner assignment while the second identity is
+    # active, then suspend that identity.
+    suspended_owner.status = AdminUserStatus.ACTIVE
+    await db_session.flush()
+
+    await assign_role(
+        db_session,
+        target_admin_id=suspended_owner.id,
+        role_key="platform_owner",
+        assigned_by_admin_id=active_owner.id,
+        reason="Second owner before suspension.",
+    )
+    await db_session.flush()
+
+    suspended_owner.status = AdminUserStatus.SUSPENDED
+    await db_session.flush()
+
+    with pytest.raises(RBACError, match="final active Platform Owner"):
+        await revoke_role(
+            db_session,
+            assignment_id=active_assignment.id,
+            revoked_by_admin_id=active_owner.id,
+            reason="Regression: suspended owner must not count.",
+        )
+        

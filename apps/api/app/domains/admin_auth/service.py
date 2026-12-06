@@ -231,7 +231,7 @@ class AdminUserService:
         admin_user = await self._get_locked_admin(admin_user_id)
         if admin_user.status == AdminUserStatus.DISABLED:
             raise AdminAuthError(
-                "Reactivate this staff identity before resetting its credentials.",
+                "Disabled staff identities cannot be reset.",
                 409,
             )
 

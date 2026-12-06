@@ -608,7 +608,7 @@ export function ControlPlaneStaffAccounts() {
                                 'disable',
                                 'Staff access disabled',
                                 {
-                                  confirmText: `Disable ${account.email} permanently? They will not be able to sign in until an admin resets the account.`,
+                                  confirmText: `Disable ${account.email} permanently? Disabled staff accounts cannot be reactivated or reset.`,
                                 },
                               )
                             }

@@ -17,13 +17,6 @@ const staffRoot = path.join(
   '(staff)',
 );
 
-function read(relativePath: string) {
-  return fs.readFileSync(
-    path.join(appRoot, relativePath),
-    'utf8',
-  );
-}
-
 describe('Control Plane route structure', () => {
   it('has a sibling route group rather than nesting under the customer app', () => {
     expect(
@@ -165,20 +158,16 @@ describe('Control Plane route structure', () => {
     expect(source).toContain('ControlPlaneAnalytics');
   });
 
-  it('retains the legacy analytics redirect to the canonical route', () => {
-    const legacyPath = path.join(
-      appRoot,
-      '(app)',
-      'control-plane',
-      'analytics',
-      'page.tsx',
+  it('retains the legacy analytics redirect to the canonical route in proxy', () => {
+    const proxySource = fs.readFileSync(
+      path.join(appRoot, '..', 'proxy.ts'),
+      'utf8',
     );
 
-    expect(fs.existsSync(legacyPath)).toBe(true);
-
-    const source = fs.readFileSync(legacyPath, 'utf8');
-
-    expect(source).toContain("redirect('/control/analytics')");
+    expect(proxySource).toContain("pathname === '/control-plane'");
+    expect(proxySource).toContain("pathname.startsWith('/control-plane/')");
+    expect(proxySource).toContain("'/analytics'");
+    expect(proxySource).toContain('NextResponse.redirect(destination, 308)');
   });
 
   it('keeps the canonical staff route distinct from the legacy route', () => {
