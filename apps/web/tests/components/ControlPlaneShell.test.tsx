@@ -238,4 +238,69 @@ describe('ControlPlaneShell', () => {
       screen.getByRole('link', { name: 'Settings' }).getAttribute('href'),
     ).toBe('/control/settings');
   });
+
+  it('shows permission-gated pillar links and supports Ctrl+K workspace quick jump', async () => {
+    mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => principal,
+      },
+      {
+        match: 'GET /api/control/v1/me',
+        respond: () => ({
+          authenticated: true,
+          staff: principal,
+          access: {
+            permissions: [
+              'control_plane.analytics.read',
+              'workspaces.read',
+              'control_plane.operations.read',
+              'staff.accounts.manage',
+              'audit.platform.read',
+            ],
+          },
+        }),
+      },
+      {
+        match: 'GET /api/control/v1/workspaces',
+        respond: () => [
+          {
+            id: 'ws_acme',
+            business_name: 'Acme Studio',
+            owner: { email: 'ada@acme.ng' },
+          },
+        ],
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Analytics content</div>
+      </ControlPlaneShell>,
+    );
+
+    expect(
+      await screen.findByRole('link', { name: 'Workspaces' }),
+    ).toHaveAttribute('href', '/control/workspaces');
+    expect(
+      screen.getByRole('link', { name: 'Operations' }),
+    ).toHaveAttribute('href', '/control/operations');
+    expect(
+      screen.getByRole('link', { name: 'Audit log' }),
+    ).toHaveAttribute('href', '/control/audit');
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+
+    const searchInput = await screen.findByLabelText(
+      'Jump to a page, workspace, or staff member',
+    );
+    fireEvent.change(searchInput, { target: { value: 'acme' } });
+
+    const workspaceButton = await screen.findByText('Acme Studio');
+    fireEvent.click(workspaceButton);
+
+    expect(router.push).toHaveBeenCalledWith(
+      '/control/workspaces/ws_acme',
+    );
+  });
 });

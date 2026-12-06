@@ -301,7 +301,7 @@ async def test_assigner_cannot_grant_permissions_they_do_not_hold(db_session):
         await assign_role(
             db_session,
             target_admin_id=target.id,
-            role_key="platform_admin",
+            role_key="platform_owner",
             assigned_by_admin_id=support_staff.id,
             reason="Privilege escalation regression test.",
         )

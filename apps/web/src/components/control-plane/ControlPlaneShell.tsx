@@ -1,11 +1,15 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Loader2, LogOut, ShieldCheck } from 'lucide-react';
 
 import { BagMark } from '@/components/brand';
+import {
+  ControlPlaneQuickJump,
+  type QuickJumpNavItem,
+} from '@/components/control-plane/ControlPlaneQuickJump';
 import {
   ControlPlaneApiError,
   controlPlaneGetJson,
@@ -28,42 +32,77 @@ type ControlPlaneIdentity = {
 type NavItem = {
   href: string;
   label: string;
+  group: string;
   permission?: string;
   defaultVisible?: boolean;
 };
 
-const CONTROL_PLANE_NAV_ITEMS: NavItem[] = [
+const CONTROL_PLANE_NAV_GROUPS: Array<{
+  group: string;
+  items: NavItem[];
+}> = [
   {
-    href: '/control/analytics',
-    label: 'Analytics',
-    permission: 'control_plane.analytics.read',
-    defaultVisible: true,
+    group: 'Overview',
+    items: [
+      {
+        href: '/control/analytics',
+        label: 'Analytics',
+        group: 'Overview',
+        permission: 'control_plane.analytics.read',
+        defaultVisible: true,
+      },
+    ],
   },
   {
-    href: '/control/workspaces',
-    label: 'Workspaces',
-    permission: 'workspaces.read',
+    group: 'Tenants',
+    items: [
+      {
+        href: '/control/workspaces',
+        label: 'Workspaces',
+        group: 'Tenants',
+        permission: 'workspaces.read',
+      },
+    ],
   },
   {
-    href: '/control/staff',
-    label: 'Staff accounts',
-    permission: 'staff.accounts.manage',
-    defaultVisible: true,
+    group: 'Operations',
+    items: [
+      {
+        href: '/control/operations',
+        label: 'Operations',
+        group: 'Operations',
+        permission: 'control_plane.operations.read',
+      },
+    ],
   },
   {
-    href: '/control/operations',
-    label: 'Operations',
-    permission: 'control_plane.operations.read',
+    group: 'Governance',
+    items: [
+      {
+        href: '/control/staff',
+        label: 'Staff accounts',
+        group: 'Governance',
+        permission: 'staff.accounts.manage',
+        defaultVisible: true,
+      },
+      {
+        href: '/control/audit',
+        label: 'Audit log',
+        group: 'Governance',
+        permission: 'audit.platform.read',
+      },
+    ],
   },
   {
-    href: '/control/audit',
-    label: 'Audit log',
-    permission: 'audit.platform.read',
-  },
-  {
-    href: '/control/settings',
-    label: 'Settings',
-    defaultVisible: true,
+    group: 'Account',
+    items: [
+      {
+        href: '/control/settings',
+        label: 'Settings',
+        group: 'Account',
+        defaultVisible: true,
+      },
+    ],
   },
 ];
 
@@ -137,6 +176,33 @@ export function ControlPlaneShell({
     };
   }, [pathname, router]);
 
+  const visibleGroups = useMemo(() => {
+    return CONTROL_PLANE_NAV_GROUPS.map((section) => ({
+      group: section.group,
+      items: section.items.filter((item) => {
+        if (permissions === null) {
+          return Boolean(item.defaultVisible);
+        }
+
+        return (
+          !item.permission || permissions.includes(item.permission)
+        );
+      }),
+    })).filter((section) => section.items.length > 0);
+  }, [permissions]);
+
+  const quickJumpItems = useMemo<QuickJumpNavItem[]>(
+    () =>
+      visibleGroups.flatMap((section) =>
+        section.items.map((item) => ({
+          href: item.href,
+          label: item.label,
+          group: section.group,
+        })),
+      ),
+    [visibleGroups],
+  );
+
   async function logout() {
     setLoggingOut(true);
 
@@ -183,6 +249,18 @@ export function ControlPlaneShell({
           </Link>
 
           <div className="flex items-center gap-3">
+            <ControlPlaneQuickJump
+              navItems={quickJumpItems}
+              canSearchWorkspaces={
+                permissions !== null &&
+                permissions.includes('workspaces.read')
+              }
+              canSearchStaff={
+                permissions !== null &&
+                permissions.includes('staff.accounts.manage')
+              }
+            />
+
             <div className="hidden text-right sm:block">
               <p className="text-sm font-bold">{staff.full_name}</p>
               <p className="text-xs text-text-soft">{staff.email}</p>
@@ -209,39 +287,41 @@ export function ControlPlaneShell({
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6">
-        <nav
-          aria-label="Control Plane navigation"
-          className="flex flex-wrap gap-2"
-        >
-          {CONTROL_PLANE_NAV_ITEMS.filter((item) => {
-            if (permissions === null) {
-              return Boolean(item.defaultVisible);
-            }
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
+        <aside className="mb-6 lg:mb-0">
+          <nav
+            aria-label="Control Plane navigation"
+            className="flex flex-wrap gap-4 lg:flex-col lg:gap-5"
+          >
+            {visibleGroups.map((section) => (
+              <div key={section.group} className="space-y-1.5">
+                <p className="px-2 text-caption font-extrabold uppercase tracking-wide text-text-muted">
+                  {section.group}
+                </p>
+                <div className="flex flex-wrap gap-2 lg:flex-col lg:gap-1.5">
+                  {section.items.map((item) => {
+                    const active = pathname.startsWith(item.href);
 
-            return (
-              !item.permission ||
-              permissions.includes(item.permission)
-            );
-          }).map((item) => {
-            const active = pathname.startsWith(item.href);
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? 'page' : undefined}
-                className={
-                  active
-                    ? 'inline-flex min-h-11 items-center rounded-btn border-brut border-ink bg-pink px-4 text-sm font-extrabold text-on-pink shadow-brut'
-                    : 'inline-flex min-h-11 items-center rounded-btn border-brut-thin border-ink bg-surface px-4 text-sm font-bold text-text hover:bg-surface-tint'
-                }
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        aria-current={active ? 'page' : undefined}
+                        className={
+                          active
+                            ? 'inline-flex min-h-11 items-center rounded-btn border-brut border-ink bg-pink px-4 text-sm font-extrabold text-on-pink shadow-brut lg:w-full'
+                            : 'inline-flex min-h-11 items-center rounded-btn border-brut-thin border-ink bg-surface px-4 text-sm font-bold text-text hover:bg-surface-tint lg:w-full'
+                        }
+                      >
+                        {item.label}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+        </aside>
 
         <main id="main-content" className="min-w-0">
           {children}
