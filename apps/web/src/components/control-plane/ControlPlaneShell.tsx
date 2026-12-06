@@ -85,6 +85,12 @@ const CONTROL_PLANE_NAV_GROUPS: Array<{
         group: 'Operations',
         permission: 'control_plane.operations.read',
       },
+      {
+        href: '/control/attachments',
+        label: 'Attachments',
+        group: 'Operations',
+        permission: 'attachments.quarantine',
+      },
     ],
   },
   {

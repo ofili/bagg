@@ -494,3 +494,94 @@ async def test_control_plane_security_incidents_and_interventions(db_session):
             },
         )
         assert self_suspend.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_control_plane_attachment_registry_and_quarantine(db_session):
+    from app.domains.attachments.service import AttachmentError, register_attachment
+    from app.domains.auth.models import User
+    from app.domains.workspaces.models import Workspace
+
+    owner = User(
+        email=f"att-{uuid.uuid4().hex[:12]}@example.com",
+        full_name="Attachment Owner",
+        is_active=True,
+    )
+    db_session.add(owner)
+    await db_session.flush()
+
+    workspace = Workspace(
+        owner_id=owner.id,
+        name="Attachment WS",
+        business_name="Attachment Studio",
+    )
+    db_session.add(workspace)
+    await db_session.flush()
+
+    with pytest.raises(AttachmentError, match="Unsupported attachment content type"):
+        await register_attachment(
+            db_session,
+            workspace_id=workspace.id,
+            uploaded_by_user_id=owner.id,
+            entity_type="expense",
+            entity_id="exp_bad",
+            filename="payload.exe",
+            content_type="application/x-msdownload",
+            size_bytes=128,
+            sha256_hex="a" * 64,
+            storage_key=f"ws/{workspace.id}/bad.exe",
+        )
+
+    attachment = await register_attachment(
+        db_session,
+        workspace_id=workspace.id,
+        uploaded_by_user_id=owner.id,
+        entity_type="expense",
+        entity_id="exp_123",
+        filename="receipt.pdf",
+        content_type="application/pdf",
+        size_bytes=4096,
+        sha256_hex="b" * 64,
+        storage_key=f"ws/{workspace.id}/exp_123/receipt.pdf",
+    )
+    await db_session.commit()
+
+    email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await authenticate_staff(client, email)
+
+        list_res = await client.get(
+            "/control/v1/attachments",
+            params={"q": "receipt.pdf"},
+        )
+        assert list_res.status_code == 200, list_res.text
+        body = list_res.json()
+        assert any(item["id"] == attachment.id for item in body["attachments"])
+        assert "application/pdf" in body["policy"]["allowed_content_types"]
+
+        q_res = await client.post(
+            f"/control/v1/attachments/{attachment.id}/quarantine",
+            json={"reason": "Suspicious receipt metadata."},
+        )
+        assert q_res.status_code == 200, q_res.text
+        assert q_res.json()["status"] == "quarantined"
+
+        p_res = await client.post(
+            f"/control/v1/attachments/{attachment.id}/policy",
+            json={
+                "access_policy": "restricted_staff",
+                "reason": "Restrict during investigation.",
+            },
+        )
+        assert p_res.status_code == 200, p_res.text
+        assert p_res.json()["access_policy"] == "restricted_staff"
+
+        r_res = await client.post(
+            f"/control/v1/attachments/{attachment.id}/release",
+            json={"reason": "Cleared after manual review."},
+        )
+        assert r_res.status_code == 200, r_res.text
+        assert r_res.json()["status"] == "active"

@@ -8,6 +8,7 @@ module before issuing queries.
 import app.domains.activation.models
 import app.domains.admin_auth.auth_models
 import app.domains.admin_auth.models
+import app.domains.attachments.models  # noqa: F401
 import app.domains.audit.models
 import app.domains.auth.models
 import app.domains.billing.models
