@@ -103,6 +103,12 @@ const CONTROL_PLANE_NAV_GROUPS: Array<{
         group: 'Governance',
         permission: 'audit.platform.read',
       },
+      {
+        href: '/control/security',
+        label: 'Security',
+        group: 'Governance',
+        permission: 'security.incidents.assign',
+      },
     ],
   },
   {

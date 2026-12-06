@@ -392,3 +392,105 @@ async def test_control_plane_billing_overview_and_credit_adjustment(db_session):
         ws_billing = await client.get(f"/control/v1/workspaces/{workspace.id}/billing")
         assert ws_billing.status_code == 200, ws_billing.text
         assert ws_billing.json()["credit_balance"] == 10
+
+
+@pytest.mark.asyncio
+async def test_control_plane_security_incidents_and_interventions(db_session):
+    from datetime import UTC, datetime, timedelta
+
+    from app.domains.auth.models import User, UserSession
+    from app.domains.security.models import SecurityAuditEvent
+
+    customer = User(
+        email=f"sec-{uuid.uuid4().hex[:12]}@example.com",
+        full_name="Security Target",
+        is_active=True,
+    )
+    db_session.add(customer)
+    await db_session.flush()
+
+    db_session.add(
+        UserSession(
+            id=f"secsess_{uuid.uuid4().hex[:14]}",
+            user_id=customer.id,
+            expires_at=datetime.now(UTC) + timedelta(hours=2),
+        )
+    )
+    db_session.add(
+        SecurityAuditEvent(
+            user_id=customer.id,
+            event_type="login_failed",
+            outcome="failure",
+            ip_address="198.51.100.10",
+        )
+    )
+    await db_session.commit()
+
+    email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        staff = await authenticate_staff(client, email)
+
+        overview_res = await client.get("/control/v1/security/overview")
+        assert overview_res.status_code == 200, overview_res.text
+        overview = overview_res.json()
+        assert any(
+            evt["user_id"] == customer.id and evt["risk_level"] == "high"
+            for evt in overview["security_events"]
+        )
+
+        create_res = await client.post(
+            "/control/v1/security/incidents",
+            json={
+                "title": "Credential stuffing burst",
+                "summary": "Repeated failed logins from single IP.",
+                "severity": "high",
+                "target_type": "customer_user",
+                "target_id": customer.id,
+                "assigned_to_admin_id": staff.id,
+            },
+        )
+        assert create_res.status_code == 201, create_res.text
+        incident_id = create_res.json()["id"]
+
+        triage_res = await client.post(
+            f"/control/v1/security/incidents/{incident_id}/triage",
+            json={
+                "status": "escalated",
+                "resolution_notes": "Escalated for session revocation.",
+            },
+        )
+        assert triage_res.status_code == 200, triage_res.text
+        assert triage_res.json()["status"] == "escalated"
+
+        revoke_res = await client.post(
+            "/control/v1/security/sessions/revoke",
+            json={
+                "target_type": "customer_user",
+                "target_id": customer.id,
+                "reason": "Containment for credential stuffing.",
+            },
+        )
+        assert revoke_res.status_code == 200, revoke_res.text
+
+        suspend_res = await client.post(
+            "/control/v1/security/accounts/suspend",
+            json={
+                "target_type": "customer_user",
+                "target_id": customer.id,
+                "reason": "Confirmed account compromise.",
+            },
+        )
+        assert suspend_res.status_code == 200, suspend_res.text
+
+        self_suspend = await client.post(
+            "/control/v1/security/accounts/suspend",
+            json={
+                "target_type": "admin_user",
+                "target_id": staff.id,
+                "reason": "Should be blocked.",
+            },
+        )
+        assert self_suspend.status_code == 409
