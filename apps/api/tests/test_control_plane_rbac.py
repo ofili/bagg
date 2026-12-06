@@ -61,10 +61,13 @@ async def test_unassigned_staff_has_no_permissions(db_session):
 
     repository = RBACRepository(db_session)
 
-    assert await repository.list_effective_permissions(staff.id) == []
+    assert await repository.list_effective_permissions(
+        admin_user_id=staff.id,
+    ) == []
+
     assert not await repository.has_permission(
-        staff.id,
-        "control_plane.analytics.read",
+        admin_user_id=staff.id,
+        permission_key="control_plane.analytics.read",
     )
 
 

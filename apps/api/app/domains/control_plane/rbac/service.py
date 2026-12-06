@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
@@ -33,7 +33,7 @@ async def _lock_rbac(db: AsyncSession) -> None:
 
 
 async def seed_role_catalogue(db: AsyncSession) -> None:
-    """Synchronize system roles and audit every catalogue mutation."""
+    """Synchronize system roles and audit the exact before/after states."""
     for role_key, definition in ROLE_CATALOGUE.items():
         result = await db.execute(
             select(AdminRole).where(AdminRole.key == role_key).with_for_update()
@@ -51,12 +51,19 @@ async def seed_role_catalogue(db: AsyncSession) -> None:
             )
             db.add(role)
             await db.flush()
+            before_role = None
         else:
             if not role.is_system:
                 raise RBACError(
                     f"Catalogue role {role_key!r} conflicts with a non-system role.",
                     409,
                 )
+            before_role = {
+                "key": role.key,
+                "name": role.name,
+                "description": role.description,
+                "is_active": role.is_active,
+            }
 
         old_permissions_result = await db.execute(
             select(AdminRolePermission.permission_key).where(
@@ -66,9 +73,8 @@ async def seed_role_catalogue(db: AsyncSession) -> None:
         old_permissions = set(old_permissions_result.scalars().all())
         new_permissions = set(definition["permissions"])
 
-        role_changed = (
-            created
-            or role.name != definition["name"]
+        role_changed = created or (
+            role.name != definition["name"]
             or role.description != definition["description"]
             or not role.is_active
         )
@@ -109,15 +115,7 @@ async def seed_role_catalogue(db: AsyncSession) -> None:
                 ),
                 target_type="admin_role",
                 target_id=role.id,
-                before_state=(
-                    None
-                    if created
-                    else {
-                        "name": role.name,
-                        "description": role.description,
-                        "is_active": role.is_active,
-                    }
-                ),
+                before_state=before_role,
                 after_state={
                     "key": role_key,
                     "name": definition["name"],
@@ -134,12 +132,8 @@ async def seed_role_catalogue(db: AsyncSession) -> None:
                 action="control_plane.role.permissions_synchronized",
                 target_type="admin_role",
                 target_id=role.id,
-                before_state={
-                    "permissions": sorted(old_permissions),
-                },
-                after_state={
-                    "permissions": sorted(new_permissions),
-                },
+                before_state={"permissions": sorted(old_permissions)},
+                after_state={"permissions": sorted(new_permissions)},
                 metadata={
                     "added": sorted(new_permissions - old_permissions),
                     "removed": sorted(old_permissions - new_permissions),
@@ -162,10 +156,7 @@ async def _get_role(db: AsyncSession, role_key: str) -> AdminRole:
     return role
 
 
-async def _role_permissions(
-    db: AsyncSession,
-    role_id: str,
-) -> set[str]:
+async def _role_permissions(db: AsyncSession, role_id: str) -> set[str]:
     result = await db.execute(
         select(AdminRolePermission.permission_key).where(
             AdminRolePermission.role_id == role_id
@@ -188,15 +179,11 @@ async def _active_admin(
     allowed_statuses = {AdminUserStatus.ACTIVE}
     if allow_invited:
         allowed_statuses.update(
-            {
-                AdminUserStatus.INVITED,
-                AdminUserStatus.PENDING_ACTIVATION,
-            }
+            {AdminUserStatus.INVITED, AdminUserStatus.PENDING_ACTIVATION}
         )
 
     if admin is None or admin.status not in allowed_statuses:
         raise RBACError("Staff identity is unavailable for role assignment.", 404)
-
     return admin
 
 
@@ -217,13 +204,10 @@ async def assign_role(
 
     if target_admin_id == assigned_by_admin_id:
         raise RBACError("Staff cannot assign roles to themselves.", 403)
-
     if not reason or not reason.strip():
         raise RBACError("A reason is required for role assignment.")
-
     if scope_type not in {"platform", "workspace"}:
         raise RBACError("Unsupported role assignment scope.")
-
     if (scope_type == "platform" and scope_id is not None) or (
         scope_type == "workspace" and not scope_id
     ):
@@ -232,7 +216,6 @@ async def assign_role(
     now = datetime.now(UTC)
     if expires_at is not None and (expires_at.tzinfo is None or expires_at <= now):
         raise RBACError("Role expiry must be a future timezone-aware timestamp.")
-
     target = await _active_admin(
         db,
         target_admin_id,
@@ -244,41 +227,67 @@ async def assign_role(
 
     repository = RBACRepository(db)
     for permission_key in permissions:
-        allowed = await repository.has_permission(
-            assigner.id,
-            permission_key,
+        if not await repository.has_permission(
+            admin_user_id=assigner.id,
+            permission_key=permission_key,
             scope_type=scope_type,
             scope_id=scope_id,
-        )
-        if not allowed:
+        ):
             raise RBACError(
                 "You cannot assign a role containing permissions "
                 "you do not hold at the requested scope.",
                 403,
             )
 
-    # A staff member may delegate only permissions they currently possess.
-    assigner_permissions = await RBACRepository(db).list_effective_permissions(
-        assigner.id
-    )
-    if not permissions.issubset(set(assigner_permissions)):
-        raise RBACError(
-            "You cannot assign a role containing permissions you do not hold.",
-            403,
-        )
-
+    # Expired assignments remain historical but are no longer active.
+    # Revoke them so the database's partial unique index can protect the
+    # non-revoked assignment invariant.
     existing_result = await db.execute(
-        select(AdminRoleAssignment).where(
+        select(AdminRoleAssignment)
+        .where(
             AdminRoleAssignment.admin_user_id == target.id,
             AdminRoleAssignment.role_id == role.id,
             AdminRoleAssignment.scope_type == scope_type,
             AdminRoleAssignment.scope_id == scope_id,
             AdminRoleAssignment.revoked_at.is_(None),
         )
+        .with_for_update()
     )
-    for existing in existing_result.scalars().all():
+    existing_assignments = existing_result.scalars().all()
+
+    for existing in existing_assignments:
         if existing.expires_at is None or existing.expires_at > now:
-            raise RBACError("An active assignment for this role already exists.", 409)
+            raise RBACError(
+                "An active assignment for this role already exists.",
+                409,
+            )
+
+        existing.revoked_at = now
+        existing.revoked_by_admin_id = assigner.id
+        existing.revocation_reason = (
+            "Automatically closed because the assignment expired."
+        )
+        await record_platform_audit_event(
+            db,
+            actor_type="system",
+            actor_id="control_plane_rbac_expiry",
+            action="control_plane.role.expired",
+            target_type="admin_role_assignment",
+            target_id=existing.id,
+            reason=existing.revocation_reason,
+            before_state={
+                "admin_user_id": existing.admin_user_id,
+                "role_id": existing.role_id,
+                "scope_type": existing.scope_type,
+                "scope_id": existing.scope_id,
+                "expires_at": existing.expires_at.isoformat(),
+            },
+            after_state={
+                "revoked_at": now.isoformat(),
+                "revoked_by_admin_id": assigner.id,
+            },
+            correlation_id=correlation_id,
+        )
 
     assignment = AdminRoleAssignment(
         admin_user_id=target.id,
@@ -318,27 +327,54 @@ async def bootstrap_platform_owner(
     *,
     target_admin_id: str,
 ) -> AdminRoleAssignment:
-    """Assign the first owner during controlled first-staff provisioning."""
     await _lock_rbac(db)
-
     target = await _active_admin(
         db,
         target_admin_id,
         allow_invited=True,
     )
     role = await _get_role(db, "platform_owner")
+    now = datetime.now(UTC)
 
     existing_result = await db.execute(
-        select(AdminRoleAssignment.id)
+        select(AdminRoleAssignment)
         .where(
             AdminRoleAssignment.role_id == role.id,
             AdminRoleAssignment.scope_type == "platform",
+            AdminRoleAssignment.scope_id.is_(None),
             AdminRoleAssignment.revoked_at.is_(None),
         )
-        .limit(1)
+        .with_for_update()
     )
-    if existing_result.scalar_one_or_none() is not None:
-        raise RBACError("A Platform Owner assignment already exists.", 409)
+    existing_assignments = existing_result.scalars().all()
+
+    for existing in existing_assignments:
+        if existing.expires_at is None or existing.expires_at > now:
+            raise RBACError(
+                "A Platform Owner assignment already exists.",
+                409,
+            )
+
+        existing.revoked_at = now
+        existing.revoked_by_admin_id = None
+        existing.revocation_reason = (
+            "Automatically closed because the assignment expired."
+        )
+        await record_platform_audit_event(
+            db,
+            actor_type="system",
+            actor_id="control_plane_rbac_expiry",
+            action="control_plane.role.expired",
+            target_type="admin_role_assignment",
+            target_id=existing.id,
+            reason=existing.revocation_reason,
+            before_state={
+                "admin_user_id": existing.admin_user_id,
+                "role_id": existing.role_id,
+                "expires_at": existing.expires_at.isoformat(),
+            },
+            after_state={"revoked_at": now.isoformat()},
+        )
 
     assignment = AdminRoleAssignment(
         admin_user_id=target.id,
@@ -347,7 +383,7 @@ async def bootstrap_platform_owner(
         scope_id=None,
         assigned_by_admin_id=None,
         reason="Initial Platform Owner bootstrap.",
-        assigned_at=datetime.now(UTC),
+        assigned_at=now,
     )
     db.add(assignment)
     await db.flush()
@@ -383,7 +419,6 @@ async def revoke_role(
         raise RBACError("A revocation reason is required.")
 
     actor = await _active_admin(db, revoked_by_admin_id)
-
     result = await db.execute(
         select(AdminRoleAssignment)
         .where(AdminRoleAssignment.id == assignment_id)
@@ -401,29 +436,43 @@ async def revoke_role(
     )
     role = role_result.scalar_one()
 
-    if role.key == "platform_owner" and assignment.scope_type == "platform":
-        now = datetime.now(UTC)
+    now = datetime.now(UTC)
+    if (
+        role.key == "platform_owner"
+        and assignment.scope_type == "platform"
+        and (assignment.expires_at is None or assignment.expires_at > now)
+    ):
         owner_result = await db.execute(
             select(AdminRoleAssignment)
             .where(
                 AdminRoleAssignment.role_id == role.id,
                 AdminRoleAssignment.scope_type == "platform",
+                AdminRoleAssignment.scope_id.is_(None),
                 AdminRoleAssignment.revoked_at.is_(None),
-                (
-                    (AdminRoleAssignment.expires_at.is_(None))
-                    | (AdminRoleAssignment.expires_at > now)
+                or_(
+                    AdminRoleAssignment.expires_at.is_(None),
+                    AdminRoleAssignment.expires_at > now,
                 ),
             )
             .with_for_update()
         )
-        active_owners = owner_result.scalars().all()
-        if len(active_owners) <= 1:
+        if len(owner_result.scalars().all()) <= 1:
             raise RBACError(
                 "The final active Platform Owner assignment cannot be revoked.",
                 409,
             )
 
-    now = datetime.now(UTC)
+    before_state = {
+        "admin_user_id": assignment.admin_user_id,
+        "role_key": role.key,
+        "scope_type": assignment.scope_type,
+        "scope_id": assignment.scope_id,
+        "expires_at": (
+            assignment.expires_at.isoformat() if assignment.expires_at else None
+        ),
+        "revoked_at": None,
+    }
+
     assignment.revoked_at = now
     assignment.revoked_by_admin_id = actor.id
     assignment.revocation_reason = reason.strip()
@@ -437,18 +486,12 @@ async def revoke_role(
         target_type="admin_role_assignment",
         target_id=assignment.id,
         reason=reason.strip(),
-        before_state={
-            "admin_user_id": assignment.admin_user_id,
-            "role_key": role.key,
-            "scope_type": assignment.scope_type,
-            "scope_id": assignment.scope_id,
-            "expires_at": (
-                assignment.expires_at.isoformat() if assignment.expires_at else None
-            ),
-        },
+        before_state=before_state,
         after_state={
+            **before_state,
             "revoked_at": now.isoformat(),
             "revoked_by_admin_id": actor.id,
+            "revocation_reason": reason.strip(),
         },
         correlation_id=correlation_id,
     )
@@ -460,10 +503,14 @@ async def get_staff_access(
     admin_user_id: str,
 ) -> dict:
     repository = RBACRepository(db)
-    roles = await repository.list_active_role_keys(admin_user_id)
-    permissions = await repository.list_effective_permissions(admin_user_id)
+    scoped_access = await repository.list_scoped_access(
+        admin_user_id=admin_user_id,
+    )
 
+    # Compatibility fields intentionally describe platform access only.
+    # Workspace grants are exposed separately and never flattened.
     return {
-        "roles": sorted(roles),
-        "permissions": sorted(permissions),
+        "roles": scoped_access["platform"]["roles"],
+        "permissions": scoped_access["platform"]["permissions"],
+        **scoped_access,
     }

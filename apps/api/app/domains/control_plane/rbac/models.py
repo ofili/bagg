@@ -253,7 +253,8 @@ class AdminRoleAssignment(Base):
         CheckConstraint(
             "(revoked_at IS NULL AND revoked_by_admin_id IS NULL "
             "AND revocation_reason IS NULL) "
-            "OR (revoked_at IS NOT NULL)",
+            "OR (revoked_at IS NOT NULL AND revocation_reason IS NOT NULL "
+            "AND length(trim(revocation_reason)) > 0)",
             name="ck_admin_role_assignments_revocation",
         ),
         Index(

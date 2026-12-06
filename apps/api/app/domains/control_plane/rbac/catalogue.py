@@ -3,17 +3,20 @@ from app.domains.control_plane.rbac.permissions import PERMISSIONS
 ROLE_CATALOGUE: dict[str, dict] = {
     "platform_owner": {
         "name": "Platform Owner",
-        "description": "Full platform governance and operational authority.",
+        "description": "Explicit full platform governance and operational authority.",
         "permissions": tuple(PERMISSIONS),
     },
     "platform_admin": {
         "name": "Platform Administrator",
-        "description": "Platform operations and staff governance, excluding owner-only authority.",
+        "description": "Platform administration, excluding owner-only platform settings.",
         "permissions": (
             "control_plane.analytics.read",
             "control_plane.operations.read",
             "customers.read",
+            "customers.suspend",
+            "customers.reinstate",
             "workspaces.read",
+            "workspaces.manage",
             "entitlements.read",
             "entitlements.grant",
             "entitlements.revoke",
@@ -24,32 +27,37 @@ ROLE_CATALOGUE: dict[str, dict] = {
             "automation.jobs.retry",
             "security.incidents.assign",
             "security.sessions.revoke",
+            "security.accounts.suspend",
             "audit.platform.read",
             "staff.roles.manage",
+            "staff.accounts.manage",
         ),
     },
     "operations": {
-        "name": "Operations",
-        "description": "Operational visibility and controlled job execution.",
+        "name": "Engineering Operations",
+        "description": "Operational visibility and controlled execution of platform jobs.",
         "permissions": (
             "control_plane.operations.read",
             "workspaces.read",
+            "workspaces.manage",
             "attachments.quarantine",
             "communications.retry",
             "automation.jobs.retry",
         ),
     },
     "support": {
-        "name": "Customer Support",
+        "name": "Customer Operations",
         "description": "Customer and workspace support with read-only entitlement access.",
         "permissions": (
             "customers.read",
+            "customers.suspend",
+            "customers.reinstate",
             "workspaces.read",
             "entitlements.read",
         ),
     },
     "finance": {
-        "name": "Finance",
+        "name": "Finance Operations",
         "description": "Billing, subscription and entitlement governance.",
         "permissions": (
             "control_plane.analytics.read",
@@ -61,17 +69,18 @@ ROLE_CATALOGUE: dict[str, dict] = {
         ),
     },
     "security": {
-        "name": "Security",
-        "description": "Security incident, session and platform audit access.",
+        "name": "Security Operations",
+        "description": "Security incident, account, session and platform audit access.",
         "permissions": (
             "security.incidents.assign",
             "security.sessions.revoke",
+            "security.accounts.suspend",
             "audit.platform.read",
         ),
     },
     "analyst": {
-        "name": "Analyst",
-        "description": "Read-only platform analytics.",
+        "name": "Read-only Analyst",
+        "description": "Read-only access to platform analytics.",
         "permissions": ("control_plane.analytics.read",),
     },
 }
