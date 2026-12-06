@@ -50,6 +50,18 @@ type WorkspaceDetail = {
   };
   entitlements: Record<string, boolean | number | null>;
   available_entitlement_keys: string[];
+  usage?: {
+    period_start: string;
+    metrics: {
+      'documents.send.monthly_limit'?: {
+        used: number;
+        invoices_sent: number;
+        quotes_sent: number;
+        limit: number | null;
+        remaining: number | null;
+      };
+    };
+  };
 };
 
 type EntitlementOverride = {
@@ -295,7 +307,12 @@ export function ControlPlaneWorkspaceDetail({
               </h2>
               <p className="text-body">
                 <span className="font-bold">Owner:</span>{' '}
-                {workspace.owner.email}
+                <Link
+                  href={`/control/customers/${workspace.owner.id}`}
+                  className="underline"
+                >
+                  {workspace.owner.email}
+                </Link>
                 {workspace.owner.full_name
                   ? ` (${workspace.owner.full_name})`
                   : ''}
@@ -340,6 +357,31 @@ export function ControlPlaneWorkspaceDetail({
             <h2 className="text-title-s font-extrabold">
               Effective entitlements
             </h2>
+            {workspace.usage?.metrics?.['documents.send.monthly_limit'] && (
+              <p className="text-body text-text-soft">
+                Monthly document sends:{' '}
+                <span className="font-extrabold text-text">
+                  {
+                    workspace.usage.metrics['documents.send.monthly_limit']
+                      .used
+                  }
+                </span>{' '}
+                /{' '}
+                {workspace.usage.metrics['documents.send.monthly_limit']
+                  .limit ?? 'Unlimited'}{' '}
+                (
+                {
+                  workspace.usage.metrics['documents.send.monthly_limit']
+                    .invoices_sent
+                }{' '}
+                invoices,{' '}
+                {
+                  workspace.usage.metrics['documents.send.monthly_limit']
+                    .quotes_sent
+                }{' '}
+                quotes)
+              </p>
+            )}
             <ul className="grid gap-2 sm:grid-cols-2">
               {Object.entries(workspace.entitlements).map(
                 ([key, value]) => (

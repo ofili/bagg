@@ -231,3 +231,81 @@ async def test_control_plane_operations_retry_and_settings(db_session):
         settings_body = settings_response.json()
         assert "admin_email_domain" in settings_body
         assert "session_hours" in settings_body
+
+
+@pytest.mark.asyncio
+async def test_control_plane_entitlement_catalog_and_customer_lifecycle(db_session):
+    from datetime import UTC, datetime, timedelta
+
+    from app.domains.auth.models import User, UserSession
+    from app.domains.workspaces.models import Workspace
+
+    customer = User(
+        email=f"cust-{uuid.uuid4().hex[:12]}@example.com",
+        full_name="Customer Lifecycle",
+        is_active=True,
+    )
+    db_session.add(customer)
+    await db_session.flush()
+
+    workspace = Workspace(
+        owner_id=customer.id,
+        name="Lifecycle WS",
+        business_name="Lifecycle Studio",
+    )
+    db_session.add(workspace)
+    db_session.add(
+        UserSession(
+            id=f"sess_{uuid.uuid4().hex[:16]}",
+            user_id=customer.id,
+            workspace_id=workspace.id,
+            expires_at=datetime.now(UTC) + timedelta(hours=4),
+        )
+    )
+    await db_session.commit()
+
+    email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await authenticate_staff(client, email)
+
+        cat_res = await client.get("/control/v1/entitlements/catalog")
+        assert cat_res.status_code == 200, cat_res.text
+        catalog = cat_res.json()
+        assert catalog["version"]
+        assert any(p["key"] == "free" for p in catalog["plans"])
+
+        ws_res = await client.get(f"/control/v1/workspaces/{workspace.id}")
+        assert ws_res.status_code == 200, ws_res.text
+        assert "usage" in ws_res.json()
+
+        list_res = await client.get(
+            "/control/v1/customers",
+            params={"q": customer.email},
+        )
+        assert list_res.status_code == 200, list_res.text
+        assert any(c["id"] == customer.id for c in list_res.json())
+
+        detail_res = await client.get(f"/control/v1/customers/{customer.id}")
+        assert detail_res.status_code == 200, detail_res.text
+        assert len(detail_res.json()["active_sessions"]) == 1
+
+        suspend_res = await client.post(
+            f"/control/v1/customers/{customer.id}/suspend",
+            json={"reason": "Fraud review intervention."},
+        )
+        assert suspend_res.status_code == 200, suspend_res.text
+
+        after_suspend = await client.get(f"/control/v1/customers/{customer.id}")
+        assert after_suspend.json()["is_active"] is False
+        assert after_suspend.json()["active_sessions"] == []
+
+        reinstate_res = await client.post(
+            f"/control/v1/customers/{customer.id}/reinstate",
+            json={"reason": "Verification completed."},
+        )
+        assert reinstate_res.status_code == 200, reinstate_res.text
+        after_reinstate = await client.get(f"/control/v1/customers/{customer.id}")
+        assert after_reinstate.json()["is_active"] is True

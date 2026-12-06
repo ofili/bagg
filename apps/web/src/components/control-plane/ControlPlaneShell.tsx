@@ -62,6 +62,12 @@ const CONTROL_PLANE_NAV_GROUPS: Array<{
         group: 'Tenants',
         permission: 'workspaces.read',
       },
+      {
+        href: '/control/customers',
+        label: 'Customers',
+        group: 'Tenants',
+        permission: 'customers.read',
+      },
     ],
   },
   {

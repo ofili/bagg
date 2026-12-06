@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,8 @@ from app.domains.entitlements.catalog import (
 from app.domains.entitlements.models import EntitlementOverride
 from app.domains.entitlements.repository import EntitlementOverrideRepository
 from app.domains.entitlements.resolver import resolve_entitlements
+from app.domains.invoices.models import Invoice
+from app.domains.quotes.models import Quote
 from app.domains.workspaces.models import Workspace
 
 
@@ -320,3 +322,63 @@ def has_entitlement(
 ) -> bool:
     """Return whether a boolean entitlement is enabled."""
     return snapshot["entitlements"].get(entitlement_key) is True
+
+
+async def get_workspace_usage(
+    *,
+    db: AsyncSession,
+    workspace: Workspace,
+    snapshot: dict | None = None,
+) -> dict:
+    """Compute current-month entitlement usage against resolved limits."""
+    if snapshot is None:
+        snapshot = await get_workspace_entitlements(db=db, workspace=workspace)
+
+    now = _utc_now()
+    period_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    sent_invoices = int(
+        (
+            await db.execute(
+                select(func.count(Invoice.id)).where(
+                    Invoice.workspace_id == workspace.id,
+                    Invoice.sent_at.is_not(None),
+                    Invoice.sent_at >= period_start,
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+    sent_quotes = int(
+        (
+            await db.execute(
+                select(func.count(Quote.id)).where(
+                    Quote.workspace_id == workspace.id,
+                    Quote.sent_at.is_not(None),
+                    Quote.sent_at >= period_start,
+                )
+            )
+        ).scalar_one()
+        or 0
+    )
+
+    total_sent = sent_invoices + sent_quotes
+    send_limit = snapshot["entitlements"].get("documents.send.monthly_limit")
+    remaining = (
+        max(0, send_limit - total_sent)
+        if isinstance(send_limit, int)
+        else None
+    )
+
+    return {
+        "period_start": period_start.isoformat(),
+        "metrics": {
+            "documents.send.monthly_limit": {
+                "used": total_sent,
+                "invoices_sent": sent_invoices,
+                "quotes_sent": sent_quotes,
+                "limit": send_limit,
+                "remaining": remaining,
+            }
+        },
+    }
