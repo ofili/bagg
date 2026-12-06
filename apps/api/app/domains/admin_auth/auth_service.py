@@ -83,7 +83,7 @@ class AdminAuthenticationService:
         )
         self.db.add(challenge)
         await self.db.flush()
-        activation_url = f"{settings.WEB_BASE_URL.rstrip('/')}/control-plane/activate?token={raw_token}"
+        activation_url = f"{settings.WEB_BASE_URL.rstrip('/')}/control/activate?token={raw_token}"
         enqueue_admin_invitation(
             self.db,
             invitation_id=challenge.id,

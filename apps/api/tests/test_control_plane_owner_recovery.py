@@ -146,7 +146,9 @@ async def test_bootstrap_rejects_expired_owner_history(db_session):
     )
     assignment = assignment_result.scalar_one()
 
-    assignment.expires_at = datetime.now(UTC) - timedelta(days=1)
+    now = datetime.now(UTC)
+    assignment.assigned_at = now - timedelta(days=2)
+    assignment.expires_at = now - timedelta(days=1)
     await db_session.flush()
 
     with pytest.raises(RBACError, match="already been used"):

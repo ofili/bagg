@@ -147,7 +147,7 @@ app.include_router(
     include_in_schema=False,
 )
 
-app.include_router(rbac_router, prefix="/control-plane")
+app.include_router(rbac_router, prefix="/control-plane", include_in_schema=False)
 
 
 @app.get("/health", tags=["System"])
