@@ -15,7 +15,7 @@ import {LineItemsEditor} from '@/components/invoice';
 import {FlowShell} from '@/components/mobile/FlowShell';
 import {MoneyField} from '@/components/ui/MoneyField';
 import {Money} from '@/components/money/Money';
-import {BaggSelect, Button, Card, Chip, Field, Input, Toggle, inputStyles} from '@/components/ui';
+import {BaggSelect, Button, Card, Chip, Field, Input, Toggle, inputStyles, Alert} from '@/components/ui';
 import { InlineClientModal } from '@/components/clients/InlineClientModal';
 import {VALIDITY_OPTIONS, useQuoteDraft} from '@/hooks/useQuoteDraft';
 import {cleanAmount} from '@/lib/amount';
@@ -120,7 +120,9 @@ export function NewQuoteFlow() {
         >
             {step === 0 && (
                 <div className="space-y-4">
-                    {d.clientsLoaded && d.clients.length === 0 ? (
+                    {d.clientsError ? (
+                        <Alert variant="error">{d.clientsError}</Alert>
+                    ) : d.clientsLoaded && d.clients.length === 0 ? (
                         <Card tone="peach" className="space-y-3 p-6 text-center">
                             <BagCharacter size={72} mood="happy" className="mx-auto" decorative/>
                             <h2 className="text-title">add your first client</h2>

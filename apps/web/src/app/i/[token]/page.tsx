@@ -27,7 +27,7 @@ import {
   TextField,
 } from "@/components/ui";
 import { cleanAmount, toMinor } from "@/lib/amount";
-import { formatDate } from "@/lib/date";
+import { formatDate, todayIso } from "@/lib/date";
 import { api } from "@/lib/api";
 
 interface PublicInvoiceData {
@@ -37,7 +37,7 @@ interface PublicInvoiceData {
     client_name?: string;
     currency: string;
     status: string;
-    user_facing_status?: string | null;
+    effective_status?: string | null;
     remaining_minor?: number;
     issue_date: string;
     due_date: string;
@@ -140,9 +140,7 @@ export default function PublicClientInvoiceView() {
 
   const [isClaimDialogOpen, setIsClaimDialogOpen] = useState(false);
   const [claimAmount, setClaimAmount] = useState("");
-  const [claimDate, setClaimDate] = useState(
-      new Date().toISOString().split("T")[0],
-  );
+  const [claimDate, setClaimDate] = useState(todayIso());
   const [claimReference, setClaimReference] = useState("");
   const [claimProofUrl, setClaimProofUrl] = useState("");
   const [submittingClaim, setSubmittingClaim] = useState(false);
@@ -423,15 +421,14 @@ export default function PublicClientInvoiceView() {
       );
 
       setClaimDate(
-          resolvedLatestClaim.payment_date ||
-          new Date().toISOString().split("T")[0],
+          resolvedLatestClaim.payment_date || todayIso(),
       );
 
       setClaimReference(resolvedLatestClaim.reference || "");
       setClaimProofUrl(resolvedLatestClaim.proof_file_url || "");
     } else {
       setClaimAmount((remainingMinor / 100).toFixed(2));
-      setClaimDate(new Date().toISOString().split("T")[0]);
+      setClaimDate(todayIso());
       setClaimReference("");
       setClaimProofUrl("");
     }
@@ -445,6 +442,7 @@ export default function PublicClientInvoiceView() {
     currency: invoice.currency,
     dueDate: invoice.due_date,
     status: invoice.status,
+    effectiveStatus: invoice.effective_status,
     payableMinor: payable,
     paidMinor: invoice.amount_paid_minor || 0,
     remainingMinor,

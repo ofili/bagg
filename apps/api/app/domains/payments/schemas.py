@@ -13,6 +13,7 @@ from pydantic import (
 from app.core.money import validate_currency
 from app.domains.payments.profile_rules import (
     is_payment_profile_usable,
+    normalise_payment_link,
     payment_profile_methods,
 )
 
@@ -45,6 +46,11 @@ class PaymentProfileBase(BaseModel):
 
 
 class PaymentProfileCreate(PaymentProfileBase):
+    @field_validator("payment_link")
+    @classmethod
+    def check_payment_link(cls, value: str | None) -> str | None:
+        return normalise_payment_link(value)
+
     @model_validator(mode="after")
     def validate_usable_method(self):
         payment_profile_methods(self.model_dump())
@@ -60,6 +66,11 @@ class PaymentProfileUpdate(BaseModel):
     mobile_money_number: str | None = None
     instructions: str | None = None
     is_default: bool | None = None
+
+    @field_validator("payment_link")
+    @classmethod
+    def check_payment_link(cls, value: str | None) -> str | None:
+        return normalise_payment_link(value)
 
 
 class PaymentProfileResponse(PaymentProfileBase):

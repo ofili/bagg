@@ -53,4 +53,49 @@ describe('Payment settings page', () => {
 
     expect(await screen.findByText('Payments are unavailable.')).toBeInTheDocument();
   });
+
+  it('warns about a saved link that clients would open unencrypted', async () => {
+    mockFetch([
+      {
+        match: 'GET /api/payments/profiles',
+        respond: () => [
+          {
+            id: 'p-3',
+            currency: 'NGN',
+            payment_link: 'http://pay.example.com/ada',
+            is_default: true,
+            is_usable: true,
+            methods: ['payment_link'],
+          },
+        ],
+      },
+      { match: /^GET /, respond: () => [] },
+    ]);
+    renderPage();
+
+    expect(await screen.findByText(/starts with http:\/\//)).toBeInTheDocument();
+  });
+
+  it('does not warn about an https link', async () => {
+    mockFetch([
+      {
+        match: 'GET /api/payments/profiles',
+        respond: () => [
+          {
+            id: 'p-4',
+            currency: 'NGN',
+            payment_link: 'https://pay.example.com/ada',
+            is_default: true,
+            is_usable: true,
+            methods: ['payment_link'],
+          },
+        ],
+      },
+      { match: /^GET /, respond: () => [] },
+    ]);
+    renderPage();
+
+    expect(await screen.findByText('https://pay.example.com/ada')).toBeInTheDocument();
+    expect(screen.queryByText(/starts with http:\/\//)).not.toBeInTheDocument();
+  });
 });

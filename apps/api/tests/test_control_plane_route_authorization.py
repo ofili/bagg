@@ -1,16 +1,21 @@
+from datetime import UTC, datetime, timedelta
 import re
 import uuid
 
 import pytest
 from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import update
 
-from app.domains.admin_auth.staff_router import router as staff_accounts_router
+from app.domains.admin_auth.auth_models import AdminSession
+from app.domains.admin_auth.crypto import token_hash
+from app.domains.admin_auth.dependencies import ADMIN_SESSION_COOKIE_NAME
 from app.domains.control_plane.rbac.permissions import PERMISSIONS
 from app.domains.control_plane.rbac.router import router as rbac_router
 from app.domains.control_plane.rbac.service import assign_role
 from app.domains.control_plane.router import router as control_plane_router
-from tests.helpers import authenticate_staff
+from app.domains.admin_auth.staff_router import router as staff_accounts_router
+from tests.helpers import authenticate_staff, authenticate_test_user
 
 _CANONICAL_PREFIX = "/control/v1"
 _COMPATIBILITY_PREFIX = "/control-plane"
@@ -19,12 +24,13 @@ _HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 
 def _router_entries(router, prefix: str) -> list[tuple[APIRoute, str]]:
     """Return route definitions with their effective mounted paths."""
-    entries = []
+    entries: list[tuple[APIRoute, str]] = []
 
-    for route in router.routes:
-        if isinstance(route, APIRoute):
-            entries.append((route, f"{prefix}{route.path}"))
-
+    entries.extend(
+        (route, f"{prefix}{route.path}")
+        for route in router.routes
+        if isinstance(route, APIRoute)
+    )
     return entries
 
 
@@ -79,6 +85,49 @@ def _probe_path(path: str) -> str:
     return re.sub(r"\{[^}]+\}", "route-auth-probe", path)
 
 
+def _protected_route_requests() -> list[tuple[str, str]]:
+    """Return every protected canonical and compatibility method/path pair."""
+    requests: list[tuple[str, str]] = []
+
+    for route, path in _canonical_routes() + _compatibility_routes():
+        if path.endswith("/me"):
+            # /me is authenticated identity discovery, not a business operation.
+            # It is still exercised by the identity matrix below.
+            pass
+
+        requests.extend(
+            (method, _probe_path(path))
+            for method in sorted((route.methods or set()) & _HTTP_METHODS)
+        )
+    return requests
+
+
+async def _assert_identity_rejected(
+    client: AsyncClient,
+    *,
+    identity_description: str,
+) -> None:
+    """Assert an identity cannot access any canonical or compatibility route."""
+    requests = _protected_route_requests()
+
+    assert requests, "No Control Plane routes were discovered."
+
+    for method, path in requests:
+        request_kwargs = {"json": {}} if method != "GET" else {}
+
+        response = await client.request(
+            method,
+            path,
+            **request_kwargs,
+        )
+
+        assert response.status_code == 401, (
+            f"Expected 401 for {identity_description} on "
+            f"{method} {path}; received "
+            f"{response.status_code}: {response.text}"
+        )
+
+
 def test_every_control_plane_route_declares_registered_permission():
     routes = _canonical_routes()
 
@@ -101,10 +150,11 @@ def test_every_control_plane_route_declares_registered_permission():
             unprotected.append(f"{','.join(sorted(route.methods or []))} {path}")
             continue
 
-        for permission_key in permission_keys:
-            if permission_key not in PERMISSIONS:
-                unknown_permissions.append(f"{path}: {permission_key}")
-
+        unknown_permissions.extend(
+            f"{path}: {permission_key}"
+            for permission_key in permission_keys
+            if permission_key not in PERMISSIONS
+        )
     assert (
         not unprotected
     ), "Control Plane routes missing explicit permission dependencies: " + "; ".join(
@@ -144,13 +194,143 @@ def test_control_plane_compatibility_mount_matches_canonical_route_inventory():
 
 
 @pytest.mark.asyncio
+async def test_anonymous_identity_is_denied_by_every_control_plane_route():
+    from app.main import app
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await _assert_identity_rejected(
+            client,
+            identity_description="anonymous caller",
+        )
+
+
+@pytest.mark.asyncio
+async def test_customer_session_is_denied_by_every_control_plane_route():
+    from app.main import app
+
+    email = f"customer-boundary-{uuid.uuid4().hex[:12]}@example.com"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await authenticate_test_user(client, email)
+
+        cookie_names = {cookie.name for cookie in client.cookies.jar}
+
+        assert "bagg_session" in cookie_names
+        assert ADMIN_SESSION_COOKIE_NAME not in cookie_names
+
+        await _assert_identity_rejected(
+            client,
+            identity_description="customer-only session",
+        )
+
+
+@pytest.mark.asyncio
+async def test_expired_staff_session_is_denied_by_every_control_plane_route(
+    db_session,
+):
+    from app.main import app
+
+    email = f"expired-staff-{uuid.uuid4().hex[:12]}@example.com"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await authenticate_staff(
+            client,
+            email,
+            db=db_session,
+        )
+
+        raw_token = client.cookies.get(ADMIN_SESSION_COOKIE_NAME)
+        assert raw_token
+
+        await db_session.execute(
+            update(AdminSession)
+            .where(AdminSession.id == token_hash(raw_token))
+            .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        await db_session.commit()
+
+        await _assert_identity_rejected(
+            client,
+            identity_description="expired staff session",
+        )
+
+
+@pytest.mark.asyncio
+async def test_revoked_staff_session_is_denied_by_every_control_plane_route(
+    db_session,
+):
+    from app.main import app
+
+    email = f"revoked-staff-{uuid.uuid4().hex[:12]}@example.com"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await authenticate_staff(
+            client,
+            email,
+            db=db_session,
+        )
+
+        raw_token = client.cookies.get(ADMIN_SESSION_COOKIE_NAME)
+        assert raw_token
+
+        await db_session.execute(
+            update(AdminSession)
+            .where(AdminSession.id == token_hash(raw_token))
+            .values(revoked_at=datetime.now(UTC))
+        )
+        await db_session.commit()
+
+        await _assert_identity_rejected(
+            client,
+            identity_description="revoked staff session",
+        )
+
+
+@pytest.mark.asyncio
+async def test_suspended_staff_identity_is_denied_by_every_control_plane_route():
+    from app.main import app
+
+    email = f"suspended-staff-{uuid.uuid4().hex[:12]}@example.com"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as client:
+        await authenticate_staff(
+            client,
+            email,
+            status="suspended",
+            role_key="platform_owner",
+        )
+
+        await _assert_identity_rejected(
+            client,
+            identity_description="suspended staff identity",
+        )
+
+
+@pytest.mark.asyncio
 async def test_unassigned_staff_is_denied_by_every_protected_control_plane_route():
+    from app.main import app
+
     email = f"rbac-deny-{uuid.uuid4().hex[:12]}@example.com"
 
     routes = _canonical_routes() + _compatibility_routes()
 
     async with AsyncClient(
-        transport=ASGITransport(app=__import__("app.main", fromlist=["app"]).app),
+        transport=ASGITransport(app=app),
         base_url="http://test",
     ) as client:
         await authenticate_staff(client, email, role_key=None)

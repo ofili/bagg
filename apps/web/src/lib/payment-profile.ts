@@ -88,6 +88,25 @@ function isWebUrl(value: string): boolean {
 }
 
 /**
+ * Whether a saved link is safe to send a client to.
+ *
+ * Reads stay permissive: a profile saved before HTTPS was required still
+ * displays, and settings asks the owner to replace the link rather than
+ * hiding it. Saving is strict — see validateForm.
+ */
+export function isSecurePaymentLink(value?: string | null): boolean {
+  const link = clean(value);
+
+  if (!link) return true;
+
+  try {
+    return new URL(link).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Which payment methods a profile offers, worked out from its fields. This
  * mirrors the server's rule (apps/api/app/domains/payments/profile_rules.py)
  * exactly, and is only a fallback: the server sends its own answer.
@@ -207,11 +226,11 @@ export function validateForm(
     try {
       const url = new URL(form.payment_link.trim());
 
-      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-        return 'The payment link must use HTTP or HTTPS.';
+      if (url.protocol !== 'https:') {
+        return 'The payment link must use HTTPS.';
       }
     } catch {
-      return 'Enter a valid payment link beginning with https:// or http://.';
+      return 'Enter a payment link beginning with https://.';
     }
   }
 

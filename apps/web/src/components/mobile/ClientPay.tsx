@@ -31,6 +31,14 @@ export interface ClientPayProps {
   currency: string;
   dueDate: string;
   status: string;
+  /**
+   * The server's verdict on the invoice, including "overdue".
+   *
+   * Do not derive lateness from `dueDate`: the API decides it once, in
+   * `invoice_is_overdue`, against its own calendar day. A browser clock
+   * reaches a different answer for part of every day.
+   */
+  effectiveStatus?: string | null;
   payableMinor: number;
   paidMinor: number;
   remainingMinor: number;
@@ -59,7 +67,7 @@ function useState_(p: ClientPayProps) {
   const paid = p.status === 'paid' || (p.payableMinor > 0 && p.remainingMinor === 0);
   const pending = !paid && p.claim?.status === 'pending';
   const rejected = !paid && p.claim?.status === 'rejected';
-  const pastDue = !paid && p.dueDate < new Date().toISOString().split('T')[0];
+  const pastDue = !paid && p.effectiveStatus === 'overdue';
   return { paid, pending, rejected, pastDue };
 }
 

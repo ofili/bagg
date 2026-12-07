@@ -8,6 +8,8 @@ import {
 } from '@/components/invoice';
 import { percentOfMinor, toMinor } from '@/lib/amount';
 
+import { useClients, useRememberClient } from './useClients';
+
 const API_BASE = '/api';
 
 export interface RecurringClient {
@@ -46,8 +48,14 @@ export function useRecurringDraft() {
 
   const today = toIsoDate(new Date());
 
-  const [clients, setClients] = useState<RecurringClient[]>([]);
-  const [clientsLoaded, setClientsLoaded] = useState(false);
+  const clientsQuery = useClients<RecurringClient>();
+  const rememberClient = useRememberClient();
+
+  const clients = clientsQuery.data ?? [];
+  const clientsLoaded = clientsQuery.isFetched;
+  const clientsError =
+    clientsQuery.error instanceof Error ? clientsQuery.error.message : null;
+
   const [selectedClientId, setSelectedClientId] = useState(initialClientId);
 
   const [name, setName] = useState('');
@@ -81,38 +89,28 @@ export function useRecurringDraft() {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Load clients
+  /*
+   * Preselect the client named in the URL, or the only client there is.
+   * Anything else waits for a deliberate choice, and a background refetch
+   * never replaces a client already picked.
+   */
   useEffect(() => {
-    let cancelled = false;
-    fetch(`${API_BASE}/clients`, { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : []))
-      .then((raw) => {
-        if (cancelled) return;
-        const list: RecurringClient[] = Array.isArray(raw) ? raw : raw.items || [];
-        setClients(list);
-        setClientsLoaded(true);
-        if (!selectedClientId && list.length > 0) {
-          const matched = initialClientId ? list.find((c) => c.id === initialClientId) : null;
-          if (matched) {
-            setSelectedClientId(matched.id);
-            setCurrency(matched.preferred_currency || 'NGN');
-          } else if (list.length === 1) {
-            setSelectedClientId(list[0].id);
-            setCurrency(list[0].preferred_currency || 'NGN');
-          }
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setClientsLoaded(true);
-      });
+    if (selectedClientId || clients.length === 0) return;
 
-    return () => {
-      cancelled = true;
-    };
-  }, [initialClientId, selectedClientId]);
+    const matched = initialClientId
+      ? clients.find((c) => c.id === initialClientId)
+      : undefined;
+    const only = clients.length === 1 ? clients[0] : undefined;
+    const pick = matched ?? only;
+
+    if (!pick) return;
+
+    setSelectedClientId(pick.id);
+    setCurrency(pick.preferred_currency || 'NGN');
+  }, [clients, selectedClientId, initialClientId]);
 
     const addClient = (newClient: RecurringClient) => {
-    setClients((prev) => [newClient, ...prev.filter((c) => c.id !== newClient.id)]);
+    rememberClient(newClient);
     setSelectedClientId(newClient.id);
     if (newClient.preferred_currency) setCurrency(newClient.preferred_currency);
   };
@@ -219,6 +217,7 @@ export function useRecurringDraft() {
   return {
     clients,
     clientsLoaded,
+    clientsError,
     selectedClientId,
     setSelectedClientId,
     handleClientChange,

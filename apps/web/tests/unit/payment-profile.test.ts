@@ -4,6 +4,7 @@ import {
   EMPTY_FORM,
   formFromProfile,
   formToPayload,
+  isSecurePaymentLink,
   methodFromProfile,
   methodsFromFields,
   normaliseProfile,
@@ -58,24 +59,40 @@ describe('validateForm: what may be saved', () => {
       expect(validateForm(form({ payment_link: '  ' }), 'link')).toBe('Enter the payment link your clients should use.');
     });
 
-    it.each(['https://paystack.com/pay/ada', 'http://pay.example.com/ada', '  https://pay.example.com/ada  '])(
+    it.each(['https://paystack.com/pay/ada', '  https://pay.example.com/ada  '])(
       'accepts %j',
       (link) => {
         expect(validateForm(form({ payment_link: link }), 'link')).toBeNull();
       },
     );
 
+    it('refuses an http link, because a client would open it unencrypted', () => {
+      expect(validateForm(form({ payment_link: 'http://pay.example.com/ada' }), 'link')).toBe(
+        'The payment link must use HTTPS.',
+      );
+    });
+
     it.each(['javascript:alert(1)', 'data:text/html,<script>', 'ftp://files.example.com/x', 'file:///etc/passwd'])(
       'refuses %j: only web links, so a client is never sent somewhere that runs code',
       (link) => {
-        expect(validateForm(form({ payment_link: link }), 'link')).toBe('The payment link must use HTTP or HTTPS.');
+        expect(validateForm(form({ payment_link: link }), 'link')).toBe('The payment link must use HTTPS.');
       },
     );
 
     it.each(['not a link', 'pay.example.com/ada', '//pay.example.com'])('refuses %j as not a link', (link) => {
       expect(validateForm(form({ payment_link: link }), 'link')).toBe(
-        'Enter a valid payment link beginning with https:// or http://.',
+        'Enter a payment link beginning with https://.',
       );
+    });
+  });
+
+  describe('isSecurePaymentLink: what is worth warning about', () => {
+    it.each(['https://pay.example.com/ada', '', null, undefined])('accepts %j', (link) => {
+      expect(isSecurePaymentLink(link)).toBe(true);
+    });
+
+    it.each(['http://pay.example.com/ada', 'not a link', 'javascript:alert(1)'])('flags %j', (link) => {
+      expect(isSecurePaymentLink(link)).toBe(false);
     });
   });
 

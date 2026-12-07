@@ -2,8 +2,13 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+
 import { lineTotalMinor, newLineItem, type LineItem } from '@/components/invoice';
 import { percentOfMinor, toMinor } from '@/lib/amount';
+import { TABLE_QUERY_KEY } from '@/lib/query';
+
+import { useClients, useRememberClient } from './useClients';
 
 const API_BASE = '/api';
 
@@ -48,8 +53,15 @@ async function detailOf(res: Response, fallback: string) {
 export function useInvoiceDraft() {
   const today = toIsoDate(new Date());
 
-  const [clients, setClients] = useState<Client[]>([]);
-  const [clientsLoaded, setClientsLoaded] = useState(false);
+  const clientsQuery = useClients<Client>();
+  const rememberClient = useRememberClient();
+  const queryClient = useQueryClient();
+
+  const clients = clientsQuery.data ?? [];
+  const clientsLoaded = clientsQuery.isFetched;
+  const clientsError =
+    clientsQuery.error instanceof Error ? clientsQuery.error.message : null;
+
   const [selectedClientId, setSelectedClientId] = useState('');
   const [currency, setCurrency] = useState('NGN');
 
@@ -73,31 +85,20 @@ export function useInvoiceDraft() {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Preselect the first client once, and only while nothing is chosen: a
+  // background refetch must never replace a client the user picked.
   useEffect(() => {
-    fetch(`${API_BASE}/clients`, { credentials: 'include' })
-      .then((res) => {
-        if (!res.ok) throw new Error('Could not load clients');
-        return res.json();
-      })
-      .then((data: Client[]) => {
-        setClients(data);
+    if (selectedClientId || clients.length === 0) return;
 
-        if (data.length > 0) {
-          setSelectedClientId(data[0].id);
-          setCurrency(data[0].preferred_currency || 'NGN');
-          setDueDate(
-            addDays(today, data[0].default_payment_terms_days || 14),
-          );
-        }
-      })
-      .catch(() => {
-        setClients([]);
-      })
-      .finally(() => setClientsLoaded(true));
+    const firstClient = clients[0];
 
-    // Initial client loading is intentionally performed only once.
+    setSelectedClientId(firstClient.id);
+    setCurrency(firstClient.preferred_currency || 'NGN');
+    setDueDate(addDays(today, firstClient.default_payment_terms_days || 14));
+
+    // `today` is rebuilt on every render; depending on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [clients, selectedClientId]);
 
   /**
    * Server-authoritative validation of the default payment profile for the
@@ -192,10 +193,7 @@ export function useInvoiceDraft() {
     clients.find((c) => c.id === clientId)?.default_payment_terms_days || 14;
 
   const addClient = (newClient: Client) => {
-    setClients((prev) => [
-      newClient,
-      ...prev.filter((c) => c.id !== newClient.id),
-    ]);
+    rememberClient(newClient);
     setSelectedClientId(newClient.id);
 
     if (newClient.preferred_currency) {
@@ -300,6 +298,8 @@ export function useInvoiceDraft() {
       }
 
       const created = await response.json().catch(() => ({}));
+      void queryClient.invalidateQueries({ queryKey: [TABLE_QUERY_KEY] });
+
       return (created?.id as string) ?? '';
     } catch (err: unknown) {
       setErrorMsg(
@@ -343,6 +343,8 @@ export function useInvoiceDraft() {
         );
       }
 
+      void queryClient.invalidateQueries({ queryKey: [TABLE_QUERY_KEY] });
+
       return { id, issued: true };
     } catch (err: unknown) {
       setErrorMsg(
@@ -384,6 +386,7 @@ export function useInvoiceDraft() {
   return {
     clients,
     clientsLoaded,
+    clientsError,
     selectedClientId,
     currency,
     setCurrency,

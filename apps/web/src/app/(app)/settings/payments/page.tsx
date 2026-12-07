@@ -44,6 +44,7 @@ import {
   EMPTY_FORM,
   formFromProfile,
   formToPayload,
+  isSecurePaymentLink,
   methodFromProfile,
   normaliseProfile,
   profileIsUsable,
@@ -872,6 +873,21 @@ export default function PaymentSettingsPage() {
 
                               {(profile.payment_link || profile.instructions) && (
                                 <div className="border-t border-line-subtle pt-3">
+                                  {profile.payment_link &&
+                                    !isSecurePaymentLink(
+                                      profile.payment_link,
+                                    ) && (
+                                      <Alert
+                                        variant="warning"
+                                        className="mb-2"
+                                      >
+                                        This link starts with http://, so
+                                        clients open it over an unencrypted
+                                        connection. Edit this profile and save
+                                        an https:// address.
+                                      </Alert>
+                                    )}
+
                                   {profile.payment_link && (
                                     <a
                                       href={profile.payment_link}

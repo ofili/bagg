@@ -62,6 +62,9 @@ export interface InvoiceDetail {
   currency: string;
   status: string;
   user_facing_status?: string | null;
+  /** Computed by the API; do not re-derive from due_date in the browser. */
+  is_overdue?: boolean;
+  days_overdue?: number;
   remaining_minor?: number;
   issue_date: string;
   due_date: string;

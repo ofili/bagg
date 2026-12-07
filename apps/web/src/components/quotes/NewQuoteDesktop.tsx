@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
 import { ArrowLeft } from '@phosphor-icons/react';
 import {
@@ -32,6 +33,8 @@ import {
 } from '@/components/ui';
 import { InlineClientModal, type InlineCreatedClient } from '@/components/clients/InlineClientModal';
 import { cleanAmount, percentOfMinor, toMinor } from '@/lib/amount';
+import { TABLE_QUERY_KEY } from '@/lib/query';
+import { useClients, useRememberClient } from '@/hooks/useClients';
 
 const API_BASE = '/api';
 
@@ -56,7 +59,14 @@ export function NewQuoteDesktop() {
   const router = useRouter();
   const { toast } = useToast();
 
-  const [clients, setClients] = useState<ClientItem[]>([]);
+  const queryClient = useQueryClient();
+  const clientsQuery = useClients<ClientItem>();
+  const rememberClient = useRememberClient();
+
+  const clients = clientsQuery.data ?? [];
+  const clientsError =
+    clientsQuery.error instanceof Error ? clientsQuery.error.message : null;
+
   const [selectedClientId, setSelectedClientId] = useState('');
   const [currency, setCurrency] = useState('NGN');
   const [showClientModal, setShowClientModal] = useState(false);
@@ -76,18 +86,16 @@ export function NewQuoteDesktop() {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Preselect the first client once, and only while nothing is chosen: a
+  // background refetch must never replace a client the user picked.
   useEffect(() => {
-    fetch(`${API_BASE}/clients`, { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data: ClientItem[]) => {
-        setClients(data);
-        if (data.length > 0) {
-          setSelectedClientId(data[0].id);
-          setCurrency(data[0].preferred_currency || 'NGN');
-        }
-      })
-      .catch(() => {});
-  }, []);
+    if (selectedClientId || clients.length === 0) return;
+
+    const firstClient = clients[0];
+
+    setSelectedClientId(firstClient.id);
+    setCurrency(firstClient.preferred_currency || 'NGN');
+  }, [clients, selectedClientId]);
 
   const handleClientChange = (id: string) => {
     setSelectedClientId(id);
@@ -96,7 +104,7 @@ export function NewQuoteDesktop() {
   };
 
   const handleClientCreated = (newClient: InlineCreatedClient) => {
-    setClients((prev) => [newClient, ...prev.filter((c) => c.id !== newClient.id)]);
+    rememberClient(newClient);
     setSelectedClientId(newClient.id);
     if (newClient.preferred_currency) setCurrency(newClient.preferred_currency);
   };
@@ -188,6 +196,7 @@ export function NewQuoteDesktop() {
         return;
       }
       const newQuote = await res.json();
+      void queryClient.invalidateQueries({ queryKey: [TABLE_QUERY_KEY] });
       toast({ tone: 'success', title: 'Quote created' });
       router.push(`/quotes/${newQuote.id}`);
     } catch {
@@ -350,6 +359,12 @@ export function NewQuoteDesktop() {
             </Button>
           }
         >
+          {clientsError && (
+            <Alert variant="error" className="mb-3">
+              {clientsError}
+            </Alert>
+          )}
+
           {clients.length > 0 ? (
             <BaggSelect
               label="Client"
@@ -362,7 +377,7 @@ export function NewQuoteDesktop() {
                 label: `${c.name} (${c.preferred_currency})`,
               }))}
             />
-          ) : (
+          ) : clientsError ? null : (
             <div className="border-brut-thin border-ink bg-surface-sunken p-4">
               <p className="text-body text-text-soft">
                 No clients yet.{' '}

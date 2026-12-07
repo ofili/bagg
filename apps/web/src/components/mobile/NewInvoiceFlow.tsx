@@ -21,7 +21,7 @@ import {InvoiceDocument, LineItemsEditor} from '@/components/invoice';
 import {MoneyField} from '@/components/ui/MoneyField';
 import {Money} from '@/components/money/Money';
 import { PaymentSetupPrompt } from '@/components/payments/PaymentSetupPrompt';
-import {BaggSelect, Button, Card, Dialog, Field, Input, inputStyles} from '@/components/ui';
+import {BaggSelect, Button, Card, Dialog, Field, Input, inputStyles, Alert} from '@/components/ui';
 import { InlineClientModal } from '@/components/clients/InlineClientModal';
 import {SUPPORTED_CURRENCIES, addDays, type InvoiceDraft, type Client} from '@/hooks/useInvoiceDraft';
 import {cleanAmount} from '@/lib/amount';
@@ -162,7 +162,9 @@ export function NewInvoiceFlow({draft}: { draft: InvoiceDraft }) {
             {/* Step 1: client */}
             {step === 0 && (
                 <div className="space-y-4">
-                    {draft.clientsLoaded && draft.clients.length === 0 ? (
+                    {draft.clientsError ? (
+                        <Alert variant="error">{draft.clientsError}</Alert>
+                    ) : draft.clientsLoaded && draft.clients.length === 0 ? (
                         <Card tone="peach" className="space-y-3 p-6 text-center">
                             <BagCharacter size={72} mood="happy" className="mx-auto" decorative/>
                             <h2 className="text-title">add your first client</h2>

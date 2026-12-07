@@ -5,6 +5,7 @@ import { useQuoteDraft } from '@/hooks/useQuoteDraft';
 import { useRecurringDraft } from '@/hooks/useRecurringDraft';
 
 import { json, mockFetch } from '../helpers/fetch';
+import { QueryWrapper } from '../helpers/render';
 
 const CLIENT = { id: 'c1', name: 'Ada Ltd', email: 'ada@example.com', preferred_currency: 'NGN', default_payment_terms_days: 14 };
 
@@ -13,7 +14,7 @@ const line = (unit_price: string, quantity = 1) => ({ id: crypto.randomUUID(), d
 describe('useQuoteDraft totals', () => {
   async function ready() {
     mockFetch([{ match: 'GET /api/clients', respond: () => [CLIENT] }]);
-    const hook = renderHook(() => useQuoteDraft());
+    const hook = renderHook(() => useQuoteDraft(), { wrapper: QueryWrapper });
     await waitFor(() => expect(hook.result.current.clientsLoaded).toBe(true));
     return hook;
   }
@@ -83,7 +84,7 @@ describe('useQuoteDraft totals', () => {
 describe('useRecurringDraft totals', () => {
   async function ready() {
     mockFetch([{ match: 'GET /api/clients', respond: () => [CLIENT] }, { match: 'GET /api/', respond: () => json({}) }]);
-    const hook = renderHook(() => useRecurringDraft());
+    const hook = renderHook(() => useRecurringDraft(), { wrapper: QueryWrapper });
     await waitFor(() => expect(hook.result.current.clientsLoaded).toBe(true));
     return hook;
   }

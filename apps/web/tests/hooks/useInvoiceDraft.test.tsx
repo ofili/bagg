@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays, toIsoDate, useInvoiceDraft } from '@/hooks/useInvoiceDraft';
 
 import { json, mockFetch, type FetchRoute } from '../helpers/fetch';
+import { QueryWrapper } from '../helpers/render';
 
 const ADA = { id: 'c-ada', name: 'Ada Ltd', email: 'ada@example.com', preferred_currency: 'NGN', default_payment_terms_days: 30 };
 const BOB = { id: 'c-bob', name: 'Bob Inc', email: 'bob@example.com', preferred_currency: 'USD', default_payment_terms_days: 7 };
@@ -27,7 +28,7 @@ function routes(extra: FetchRoute[] = []): FetchRoute[] {
 
 async function ready(extra: FetchRoute[] = []) {
   const fetchMock = mockFetch(routes(extra));
-  const hook = renderHook(() => useInvoiceDraft());
+  const hook = renderHook(() => useInvoiceDraft(), { wrapper: QueryWrapper });
   await waitFor(() => expect(hook.result.current.clientsLoaded).toBe(true));
   await waitFor(() => expect(hook.result.current.profileValidation.status).toBe('ready'));
   return { ...hook, fetchMock };
@@ -60,16 +61,35 @@ describe('useInvoiceDraft: setup', () => {
     expect(result.current.dueDate).toBe(addDays(result.current.issueDate, 30));
   });
 
-  it('copes with a failed client load by showing no clients, rather than crashing', async () => {
+  it('reports a failed client load instead of quietly showing an empty list', async () => {
     mockFetch([
       { match: 'GET /api/clients', respond: () => json({}, 500) },
       { match: 'GET /api/payments/profiles/validate', respond: () => ({ has_profile: true }) },
     ]);
-    const { result } = renderHook(() => useInvoiceDraft());
+    const { result } = renderHook(() => useInvoiceDraft(), { wrapper: QueryWrapper });
 
     await waitFor(() => expect(result.current.clientsLoaded).toBe(true));
     expect(result.current.clients).toEqual([]);
+    expect(result.current.clientsError).toBe('Could not load clients.');
     expect(result.current.selectedClientId).toBe('');
+  });
+
+  it('keeps a client added inline in the shared list, and selects it', async () => {
+    const { result } = await ready();
+
+    set(result, (d) =>
+      d.addClient({
+        id: 'c-new',
+        name: 'New Co',
+        preferred_currency: 'GHS',
+        default_payment_terms_days: 3,
+      }),
+    );
+
+    expect(result.current.clients[0].id).toBe('c-new');
+    expect(result.current.selectedClientId).toBe('c-new');
+    expect(result.current.currency).toBe('GHS');
+    expect(result.current.dueDate).toBe(addDays(result.current.issueDate, 3));
   });
 
   it('switches currency and due date when another client is chosen, and re-checks payment instructions', async () => {
@@ -99,7 +119,7 @@ describe('useInvoiceDraft: payment-instruction check is never optimistic', () =>
       { match: 'GET /api/clients', respond: () => [ADA] },
       { match: 'GET /api/payments/profiles/validate', respond: () => json({ detail: 'Payments service down' }, 503) },
     ]);
-    const { result } = renderHook(() => useInvoiceDraft());
+    const { result } = renderHook(() => useInvoiceDraft(), { wrapper: QueryWrapper });
 
     await waitFor(() => expect(result.current.profileValidation.status).toBe('error'));
     expect(result.current.profileValidation).toMatchObject({ has_profile: false, message: 'Payments service down' });
@@ -121,7 +141,7 @@ describe('useInvoiceDraft: payment-instruction check is never optimistic', () =>
         },
       },
     ]);
-    const { result } = renderHook(() => useInvoiceDraft());
+    const { result } = renderHook(() => useInvoiceDraft(), { wrapper: QueryWrapper });
     await waitFor(() => expect(result.current.clientsLoaded).toBe(true));
 
     await act(async () => {
@@ -224,7 +244,7 @@ describe('useInvoiceDraft: validation', () => {
       { match: 'GET /api/clients', respond: () => [] },
       { match: 'GET /api/payments/profiles/validate', respond: () => ({ has_profile: true }) },
     ]);
-    const { result } = renderHook(() => useInvoiceDraft());
+    const { result } = renderHook(() => useInvoiceDraft(), { wrapper: QueryWrapper });
     await waitFor(() => expect(result.current.clientsLoaded).toBe(true));
 
     expect(result.current.validate()).toBe('Pick a client first, or add one under Clients.');

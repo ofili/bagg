@@ -41,6 +41,23 @@ if (typeof window !== 'undefined') {
       ResizeObserverStub;
   }
 
+  // Settings uses it to highlight the section in view; jsdom has no layout.
+  if (!('IntersectionObserver' in window)) {
+    class IntersectionObserverStub {
+      root = null;
+      rootMargin = '';
+      thresholds: number[] = [];
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    (window as unknown as { IntersectionObserver: unknown })
+      .IntersectionObserver = IntersectionObserverStub;
+  }
+
   afterEach(() => {
     cleanup();
     window.sessionStorage.clear();

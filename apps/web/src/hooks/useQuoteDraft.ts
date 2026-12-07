@@ -9,12 +9,17 @@
 */
 
 import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+
 import {
     lineTotalMinor,
     newLineItem,
     type LineItem,
 } from '@/components/invoice';
 import { percentOfMinor, toMinor } from '@/lib/amount';
+import { TABLE_QUERY_KEY } from '@/lib/query';
+
+import { useClients, useRememberClient } from './useClients';
 
 const API_BASE = '/api';
 
@@ -69,8 +74,16 @@ function percentageOf(value: string): number {
 }
 
 export function useQuoteDraft() {
-    const [clients, setClients] = useState<QuoteClient[]>([]);
-    const [clientsLoaded, setClientsLoaded] = useState(false);
+    const clientsQuery = useClients<QuoteClient>();
+    const rememberClient = useRememberClient();
+    const queryClient = useQueryClient();
+
+    const clients = clientsQuery.data ?? [];
+    const clientsLoaded = clientsQuery.isFetched;
+    const clientsError =
+        clientsQuery.error instanceof Error
+            ? clientsQuery.error.message
+            : null;
 
     const [selectedClientId, setSelectedClientId] = useState('');
     const [currency, setCurrency] = useState('NGN');
@@ -99,64 +112,23 @@ export function useQuoteDraft() {
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
     /*
-     * Load the workspace's clients.
+     * Preselect the first client once, and only while nothing is chosen.
+     * A background refetch must never replace a client the user picked.
      */
     useEffect(() => {
-        let active = true;
+        if (selectedClientId || clients.length === 0) return;
 
-        async function loadClients() {
-            try {
-                const response = await fetch(`${API_BASE}/clients`, {
-                    credentials: 'include',
-                });
+        const firstClient = clients[0];
 
-                if (!response.ok) {
-                    throw new Error(
-                        await detailOf(response, 'Could not load clients.'),
-                    );
-                }
-
-                const data = (await response.json()) as QuoteClient[];
-
-                if (!active) return;
-
-                const availableClients = Array.isArray(data) ? data : [];
-
-                setClients(availableClients);
-
-                if (availableClients.length > 0) {
-                    const firstClient = availableClients[0];
-
-                    setSelectedClientId(firstClient.id);
-                    setCurrency(
-                        firstClient.preferred_currency || 'NGN',
-                    );
-                }
-            } catch (error: unknown) {
-                if (!active) return;
-
-                setErrorMsg(
-                    error instanceof Error
-                        ? error.message
-                        : 'Could not load clients.',
-                );
-            } finally {
-                if (active) setClientsLoaded(true);
-            }
-        }
-
-        void loadClients();
-
-        return () => {
-            active = false;
-        };
-    }, []);
+        setSelectedClientId(firstClient.id);
+        setCurrency(firstClient.preferred_currency || 'NGN');
+    }, [clients, selectedClientId]);
 
     /*
      * Select a client and adopt their preferred currency.
      */
         const addClient = (newClient: QuoteClient) => {
-        setClients((prev) => [newClient, ...prev.filter((c) => c.id !== newClient.id)]);
+        rememberClient(newClient);
         setSelectedClientId(newClient.id);
         if (newClient.preferred_currency) setCurrency(newClient.preferred_currency);
     };
@@ -403,6 +375,10 @@ export function useQuoteDraft() {
                 );
             }
 
+            void queryClient.invalidateQueries({
+                queryKey: [TABLE_QUERY_KEY],
+            });
+
             return created.id;
         } catch (error: unknown) {
             setErrorMsg(
@@ -453,6 +429,10 @@ export function useQuoteDraft() {
                 );
             }
 
+            void queryClient.invalidateQueries({
+                queryKey: [TABLE_QUERY_KEY],
+            });
+
             return {
                 id,
                 issued: true,
@@ -476,6 +456,7 @@ export function useQuoteDraft() {
     return {
         clients,
         clientsLoaded,
+        clientsError,
 
         selectedClientId,
         setSelectedClientId,

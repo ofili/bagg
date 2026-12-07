@@ -581,12 +581,10 @@ export default function InvoiceDetailPage() {
   );
 }
 
-  const overdue =
-    balanceMinor > 0 &&
-    !['draft', 'issued', 'paid', 'cancelled', 'void'].includes(
-      invoice.status,
-    ) &&
-    invoice.due_date < todayIso();
+  // The API decides this once, in invoice_is_overdue, and sends the answer.
+  // Comparing due_date against a browser date made a second decision that
+  // could disagree with the server around midnight.
+  const overdue = invoice.is_overdue === true;
 
   const showWhtAction =
     safeAmount(invoice.wht_minor) > 0 ||

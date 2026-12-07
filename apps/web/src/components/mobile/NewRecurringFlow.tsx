@@ -193,7 +193,9 @@ export function NewRecurringFlow({ draft }: { draft: RecurringDraft }) {
 
           <div className="pt-2">
             <p className="text-body font-medium text-text mb-2">Select client</p>
-            {draft.clientsLoaded && draft.clients.length === 0 ? (
+            {draft.clientsError ? (
+              <Alert variant="error">{draft.clientsError}</Alert>
+            ) : draft.clientsLoaded && draft.clients.length === 0 ? (
               <Card tone="peach" className="space-y-3 p-6 text-center">
                 <BagCharacter size={72} mood="happy" className="mx-auto" decorative />
                 <h2 className="text-title">Add your first client</h2>
