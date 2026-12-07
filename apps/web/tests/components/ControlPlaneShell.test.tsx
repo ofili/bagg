@@ -303,4 +303,38 @@ describe('ControlPlaneShell', () => {
       '/control/workspaces/ws_acme',
     );
   });
+
+  it('collapses and expands the Control Plane sidebar rail', async () => {
+    window.localStorage.removeItem('bagg-control-sidebar-collapsed');
+
+    mockFetch([
+      {
+        match: 'GET /api/control/v1/auth/me',
+        respond: () => principal,
+      },
+    ]);
+
+    render(
+      <ControlPlaneShell>
+        <div>Analytics content</div>
+      </ControlPlaneShell>,
+    );
+
+    const collapseBtn = await screen.findByRole('button', {
+      name: 'Collapse sidebar',
+    });
+    expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(collapseBtn);
+
+    const expandBtn = await screen.findByRole('button', {
+      name: 'Expand sidebar',
+    });
+    expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(expandBtn);
+    expect(
+      await screen.findByRole('button', { name: 'Collapse sidebar' }),
+    ).toHaveAttribute('aria-expanded', 'true');
+  });
 });

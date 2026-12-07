@@ -1,20 +1,47 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Loader2, LogOut, ShieldCheck } from 'lucide-react';
+import {
+  Activity,
+  BarChart3,
+  Building2,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  FileSearch,
+  Loader2,
+  LogOut,
+  Menu,
+  Paperclip,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  UserCog,
+  Users,
+  X,
+} from 'lucide-react';
 
 import { BagMark } from '@/components/brand';
 import {
   ControlPlaneQuickJump,
   type QuickJumpNavItem,
 } from '@/components/control-plane/ControlPlaneQuickJump';
+import { cn } from '@/lib/cn';
 import {
   ControlPlaneApiError,
   controlPlaneGetJson,
   controlPlaneRequest,
 } from '@/lib/control-plane-api';
+
+const SIDEBAR_STORAGE_KEY = 'bagg-control-sidebar-collapsed';
 
 type StaffPrincipal = {
   id: string;
@@ -29,10 +56,16 @@ type ControlPlaneIdentity = {
   };
 };
 
+type NavIcon = ComponentType<{
+  className?: string;
+  'aria-hidden'?: boolean;
+}>;
+
 type NavItem = {
   href: string;
   label: string;
   group: string;
+  icon: NavIcon;
   permission?: string;
   defaultVisible?: boolean;
 };
@@ -48,6 +81,7 @@ const CONTROL_PLANE_NAV_GROUPS: Array<{
         href: '/control/analytics',
         label: 'Analytics',
         group: 'Overview',
+        icon: BarChart3,
         permission: 'control_plane.analytics.read',
         defaultVisible: true,
       },
@@ -60,18 +94,21 @@ const CONTROL_PLANE_NAV_GROUPS: Array<{
         href: '/control/workspaces',
         label: 'Workspaces',
         group: 'Tenants',
+        icon: Building2,
         permission: 'workspaces.read',
       },
       {
         href: '/control/customers',
         label: 'Customers',
         group: 'Tenants',
+        icon: Users,
         permission: 'customers.read',
       },
       {
         href: '/control/billing',
         label: 'Billing',
         group: 'Tenants',
+        icon: CreditCard,
         permission: 'billing.subscriptions.read',
       },
     ],
@@ -83,12 +120,14 @@ const CONTROL_PLANE_NAV_GROUPS: Array<{
         href: '/control/operations',
         label: 'Operations',
         group: 'Operations',
+        icon: Activity,
         permission: 'control_plane.operations.read',
       },
       {
         href: '/control/attachments',
         label: 'Attachments',
         group: 'Operations',
+        icon: Paperclip,
         permission: 'attachments.quarantine',
       },
     ],
@@ -100,6 +139,7 @@ const CONTROL_PLANE_NAV_GROUPS: Array<{
         href: '/control/staff',
         label: 'Staff accounts',
         group: 'Governance',
+        icon: UserCog,
         permission: 'staff.accounts.manage',
         defaultVisible: true,
       },
@@ -107,28 +147,31 @@ const CONTROL_PLANE_NAV_GROUPS: Array<{
         href: '/control/audit',
         label: 'Audit log',
         group: 'Governance',
+        icon: FileSearch,
         permission: 'audit.platform.read',
       },
       {
         href: '/control/security',
         label: 'Security',
         group: 'Governance',
+        icon: ShieldAlert,
         permission: 'security.incidents.assign',
       },
     ],
   },
-  {
-    group: 'Account',
-    items: [
-      {
-        href: '/control/settings',
-        label: 'Settings',
-        group: 'Account',
-        defaultVisible: true,
-      },
-    ],
-  },
 ];
+
+const SETTINGS_NAV_ITEM: NavItem = {
+  href: '/control/settings',
+  label: 'Settings',
+  group: 'Account',
+  icon: Settings,
+  defaultVisible: true,
+};
+
+function isRouteActive(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 export function ControlPlaneShell({
   children,
@@ -144,6 +187,34 @@ export function ControlPlaneShell({
   );
   const [checking, setChecking] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      setCollapsed(
+        window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true',
+      );
+    } catch {
+      // Default to expanded sidebar when localStorage is unavailable.
+    }
+  }, []);
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  function toggleSidebar() {
+    setCollapsed((current) => {
+      const next = !current;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // Keep in-memory state.
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -216,14 +287,20 @@ export function ControlPlaneShell({
   }, [permissions]);
 
   const quickJumpItems = useMemo<QuickJumpNavItem[]>(
-    () =>
-      visibleGroups.flatMap((section) =>
+    () => [
+      ...visibleGroups.flatMap((section) =>
         section.items.map((item) => ({
           href: item.href,
           label: item.label,
           group: section.group,
         })),
       ),
+      {
+        href: SETTINGS_NAV_ITEM.href,
+        label: SETTINGS_NAV_ITEM.label,
+        group: SETTINGS_NAV_ITEM.group,
+      },
+    ],
     [visibleGroups],
   );
 
@@ -254,23 +331,241 @@ export function ControlPlaneShell({
     );
   }
 
-  return (
-    <div className="min-h-dvh bg-cream text-text">
-      <header className="border-b-brut border-ink bg-surface">
-        <div className="mx-auto flex min-h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-          <Link
-            href="/control/analytics"
-            className="flex min-h-11 items-center gap-3 font-extrabold tracking-tight"
-          >
-            <BagMark size={36} />
+  const settingsActive = isRouteActive(pathname, SETTINGS_NAV_ITEM.href);
 
-            <span>
-              Bagg{' '}
-              <span className="font-medium text-text-soft">
-                Control
+  function renderNavLinks(isCollapsed: boolean) {
+    return (
+      <div className="space-y-5">
+        {visibleGroups.map((section) => (
+          <div key={section.group} className="space-y-1">
+            {!isCollapsed && (
+              <p className="px-3 text-[11px] font-extrabold uppercase tracking-wider text-text-muted">
+                {section.group}
+              </p>
+            )}
+            <ul className="space-y-1">
+              {section.items.map((item) => {
+                const Icon = item.icon;
+                const active = isRouteActive(pathname, item.href);
+
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      aria-current={active ? 'page' : undefined}
+                      aria-label={item.label}
+                      title={isCollapsed ? item.label : undefined}
+                      className={cn(
+                        'flex min-h-11 items-center gap-3 rounded-btn border-brut-thin px-3 text-body transition-colors',
+                        isCollapsed && 'justify-center px-0',
+                        active
+                          ? 'border-ink bg-pink font-extrabold text-on-pink shadow-brut-sm'
+                          : 'border-transparent font-medium text-text hover:bg-surface-tint',
+                      )}
+                    >
+                      <Icon
+                        aria-hidden
+                        className="h-[18px] w-[18px] shrink-0"
+                      />
+                      {!isCollapsed && (
+                        <span className="truncate">{item.label}</span>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-dvh bg-cream text-text">
+      <a
+        href="#main-content"
+        className="sr-only z-[100] rounded-btn border-brut border-ink bg-surface px-4 py-3 font-bold text-ink focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
+      >
+        Skip to main content
+      </a>
+
+      <aside
+        id="control-sidebar"
+        aria-label="Control Plane sidebar"
+        className={cn(
+          'hidden shrink-0 flex-col border-r-2 border-solid border-ink bg-surface md:flex',
+          'sticky top-0 h-dvh transition-[width] duration-150 ease-out',
+          collapsed ? 'w-[72px]' : 'w-64',
+        )}
+      >
+        <div
+          className={cn(
+            'flex h-16 shrink-0 items-center border-b-2 border-solid border-ink',
+            collapsed ? 'justify-center px-2' : 'justify-between px-4',
+          )}
+        >
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-label="Expand sidebar"
+              aria-expanded={false}
+              aria-controls="control-sidebar"
+              title="Expand sidebar"
+              className="group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-btn border-brut-thin border-ink bg-surface text-ink shadow-brut-sm hover:bg-surface-tint"
+            >
+              <span className="flex items-center justify-center transition-all duration-150 group-hover:scale-75 group-hover:opacity-0">
+                <BagMark size={28} />
               </span>
-            </span>
+              <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-all duration-150 group-hover:opacity-100">
+                <ChevronRight
+                  className="h-5 w-5 text-ink"
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
+          ) : (
+            <>
+              <Link
+                href="/control/analytics"
+                className="flex min-w-0 items-center gap-2.5 font-extrabold tracking-tight"
+              >
+                <BagMark size={32} />
+                <span className="truncate">
+                  Bagg{' '}
+                  <span className="font-medium text-text-soft">
+                    Control
+                  </span>
+                </span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                aria-label="Collapse sidebar"
+                aria-expanded={true}
+                aria-controls="control-sidebar"
+                title="Collapse sidebar"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-btn border-brut-thin border-ink bg-surface text-ink shadow-brut-sm hover:bg-surface-tint"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </div>
+
+        <nav
+          aria-label="Control Plane navigation"
+          className="min-h-0 flex-1 overflow-y-auto px-3 py-4"
+        >
+          {renderNavLinks(collapsed)}
+        </nav>
+
+        <div
+          className={cn(
+            'mx-3 mb-3 mt-2 border-t-brut border-ink pt-3',
+            !collapsed && 'lg:mx-4',
+          )}
+        >
+          <Link
+            href={SETTINGS_NAV_ITEM.href}
+            aria-current={settingsActive ? 'page' : undefined}
+            aria-label={SETTINGS_NAV_ITEM.label}
+            title={collapsed ? SETTINGS_NAV_ITEM.label : undefined}
+            className={cn(
+              'flex min-h-11 items-center gap-3 rounded-btn border-brut-thin px-3 text-body transition-colors',
+              collapsed && 'justify-center px-0',
+              settingsActive
+                ? 'border-ink bg-pink font-extrabold text-on-pink shadow-brut-sm'
+                : 'border-transparent font-medium text-text hover:bg-surface-tint',
+            )}
+          >
+            <Settings
+              aria-hidden
+              className="h-[18px] w-[18px] shrink-0"
+            />
+            {!collapsed && <span>{SETTINGS_NAV_ITEM.label}</span>}
           </Link>
+        </div>
+      </aside>
+
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-50 flex md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Control Plane mobile navigation"
+        >
+          <div
+            className="fixed inset-0 bg-ink/40"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="relative z-10 flex h-full w-72 flex-col border-r-2 border-ink bg-surface">
+            <div className="flex h-16 items-center justify-between border-b-2 border-ink px-4">
+              <Link
+                href="/control/analytics"
+                className="flex items-center gap-2.5 font-extrabold"
+              >
+                <BagMark size={32} />
+                <span>
+                  Bagg{' '}
+                  <span className="font-medium text-text-soft">
+                    Control
+                  </span>
+                </span>
+              </Link>
+              <button
+                type="button"
+                aria-label="Close navigation"
+                onClick={() => setMobileOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-btn border-brut-thin border-ink bg-surface hover:bg-surface-tint"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+              {renderNavLinks(false)}
+            </div>
+            <div className="border-t-brut border-ink p-3">
+              <Link
+                href={SETTINGS_NAV_ITEM.href}
+                aria-current={settingsActive ? 'page' : undefined}
+                className={cn(
+                  'flex min-h-11 items-center gap-3 rounded-btn border-brut-thin px-3 text-body',
+                  settingsActive
+                    ? 'border-ink bg-pink font-extrabold text-on-pink shadow-brut-sm'
+                    : 'border-transparent font-medium text-text hover:bg-surface-tint',
+                )}
+              >
+                <Settings
+                  aria-hidden
+                  className="h-[18px] w-[18px] shrink-0"
+                />
+                <span>{SETTINGS_NAV_ITEM.label}</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-4 border-b-2 border-solid border-ink bg-surface px-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-btn border-brut-thin border-ink bg-surface hover:bg-surface-tint md:hidden"
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </button>
+
+            <span className="inline-flex items-center gap-1.5 border-brut-thin border-ink bg-surface-tint px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              Staff Console
+            </span>
+          </div>
 
           <div className="flex items-center gap-3">
             <ControlPlaneQuickJump
@@ -286,17 +581,11 @@ export function ControlPlaneShell({
             />
 
             <div className="hidden text-right sm:block">
-              <p className="text-sm font-bold">{staff.full_name}</p>
+              <p className="text-sm font-bold leading-tight">
+                {staff.full_name}
+              </p>
               <p className="text-xs text-text-soft">{staff.email}</p>
             </div>
-
-            <span
-              className="hidden items-center gap-1 border-brut-thin border-ink px-2 py-1 text-xs font-bold sm:inline-flex"
-              title="Authenticated staff session"
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Staff
-            </span>
 
             <button
               type="button"
@@ -304,51 +593,18 @@ export function ControlPlaneShell({
               disabled={loggingOut}
               className="inline-flex min-h-11 items-center gap-2 rounded-btn border-brut border-ink bg-sun px-3 text-sm font-bold text-on-sun shadow-brut disabled:opacity-60"
             >
-              <LogOut className="h-4 w-4" />
+              <LogOut className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
-        <aside className="mb-6 lg:mb-0">
-          <nav
-            aria-label="Control Plane navigation"
-            className="flex flex-wrap gap-4 lg:flex-col lg:gap-5"
-          >
-            {visibleGroups.map((section) => (
-              <div key={section.group} className="space-y-1.5">
-                <p className="px-2 text-caption font-extrabold uppercase tracking-wide text-text-muted">
-                  {section.group}
-                </p>
-                <div className="flex flex-wrap gap-2 lg:flex-col lg:gap-1.5">
-                  {section.items.map((item) => {
-                    const active = pathname.startsWith(item.href);
-
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        aria-current={active ? 'page' : undefined}
-                        className={
-                          active
-                            ? 'inline-flex min-h-11 items-center rounded-btn border-brut border-ink bg-pink px-4 text-sm font-extrabold text-on-pink shadow-brut lg:w-full'
-                            : 'inline-flex min-h-11 items-center rounded-btn border-brut-thin border-ink bg-surface px-4 text-sm font-bold text-text hover:bg-surface-tint lg:w-full'
-                        }
-                      >
-                        {item.label}
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </nav>
-        </aside>
-
-        <main id="main-content" className="min-w-0">
-          {children}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8"
+        >
+          <div className="mx-auto max-w-6xl">{children}</div>
         </main>
       </div>
     </div>
