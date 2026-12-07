@@ -173,7 +173,7 @@ export default function PublicQuotePage() {
         }
 
         if (!acceptName.trim()) {
-            setAcceptError("Please enter your full name to accept this quotes.");
+            setAcceptError("Please enter your full name to accept this quote.");
             return;
         }
 
@@ -200,7 +200,7 @@ export default function PublicQuotePage() {
             setShowAcceptDialog(false);
         } catch (err) {
             setAcceptError(
-                err instanceof Error ? err.message : "Failed to accept quotes.",
+                err instanceof Error ? err.message : "Failed to accept the quote.",
             );
         } finally {
             setAccepting(false);
@@ -253,7 +253,7 @@ export default function PublicQuotePage() {
             setShowDeclineDialog(false);
         } catch (err) {
             setDeclineError(
-                err instanceof Error ? err.message : "Failed to decline quotes.",
+                err instanceof Error ? err.message : "Failed to decline the quote.",
             );
         } finally {
             setDeclining(false);

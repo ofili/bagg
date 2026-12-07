@@ -1719,7 +1719,7 @@ The marketing site must not imply that a planned feature is already available.
 
 Marketing pages use the same tokens and primitives as the rest of the product, arranged with more expression. Expression is a composition choice, not a separate palette or a licence to hand-roll components.
 
-Grape (4.1) follows the same rule here as in the app: use it only on a page or section that is showing engagements. There is no engagement content on the marketing site yet, so no marketing page uses grape today.
+Grape (4.1) follows the same rule here as in the app: use it only on a page or section that is showing engagements. The marketing site shows engagements on `/features/engagements` and its entry on `/features`, and uses grape on those two pages only.
 
 Shared primitives:
 

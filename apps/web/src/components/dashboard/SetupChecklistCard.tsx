@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   CaretDown,
   Check,
@@ -13,6 +14,7 @@ import {
 
 import { BagCharacter } from "@/components/brand";
 import { buttonStyles } from "@/components/ui";
+import { meQueryOptions } from "@/hooks/useMe";
 import { cn } from "@/lib/cn";
 
 const API_BASE = "/api";
@@ -52,6 +54,7 @@ export function SetupChecklistCard({
   onMilestonesLoaded,
   className,
 }: SetupChecklistCardProps) {
+  const queryClient = useQueryClient();
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [onboardingDone, setOnboardingDone] = useState(true);
   const [dismissedCelebration, setDismissedCelebration] = useState(() => {
@@ -80,14 +83,11 @@ export function SetupChecklistCard({
         credentials: "include",
         cache: "no-store",
       }),
-      fetch(`${API_BASE}/auth/me`, {
-        credentials: "include",
-        cache: "no-store",
-      }),
+      // Shared with the menu and the dashboard: one request, not three.
+      queryClient.fetchQuery(meQueryOptions).catch(() => null),
     ])
-      .then(async ([actRes, authRes]) => {
+      .then(async ([actRes, authData]) => {
         const actData = actRes.ok ? await actRes.json() : null;
-        const authData = authRes.ok ? await authRes.json() : null;
 
         if (!live) return;
 
@@ -111,7 +111,7 @@ export function SetupChecklistCard({
     return () => {
       live = false;
     };
-  }, [onMilestonesLoaded]);
+  }, [onMilestonesLoaded, queryClient]);
 
   const invoiceCreated = hasMilestone(milestones, "first_invoice_created");
   const quoteCreated = hasMilestone(milestones, "first_quote_created");

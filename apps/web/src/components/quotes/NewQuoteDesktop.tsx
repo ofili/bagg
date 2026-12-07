@@ -184,14 +184,14 @@ export function NewQuoteDesktop() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        setErrorMsg(err.detail || 'Failed to create the quotes.');
+        setErrorMsg(err.detail || 'Failed to create the quote.');
         return;
       }
       const newQuote = await res.json();
       toast({ tone: 'success', title: 'Quote created' });
       router.push(`/quotes/${newQuote.id}`);
     } catch {
-      setErrorMsg('Network error while creating the quotes.');
+      setErrorMsg('Network error while creating the quote.');
     } finally {
       setSaving(false);
     }

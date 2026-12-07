@@ -12,18 +12,11 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet';
 import { HeaderAction } from '@/components/navigation/HeaderAction';
+import { useMe, type Me } from '@/hooks/useMe';
 import { cn } from '@/lib/cn';
 
-type Me = {
-  user: {
-    email: string;
-    full_name?: string | null;
-    avatar_url?: string | null;
-  };
-  workspace: {
-    business_name?: string | null;
-  };
-};
+// Kept here so existing imports keep working.
+export { useMe };
 
 const API = '/api';
 
@@ -98,34 +91,6 @@ export function Avatar({
   );
 }
 
-export function useMe() {
-  const [me, setMe] = useState<Me | null>(null);
-
-  useEffect(() => {
-    let live = true;
-
-    fetch(`${API}/auth/me`, {
-      credentials: 'include',
-    })
-      .then((response) =>
-        response.ok ? response.json() : null,
-      )
-      .then((data) => {
-        if (live) {
-          setMe(data);
-        }
-      })
-      .catch(() => {
-        // Keep the menu usable if the request fails.
-      });
-
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  return me;
-}
 
 const itemClass = cn(
   'flex w-full items-center  px-3 py-3',

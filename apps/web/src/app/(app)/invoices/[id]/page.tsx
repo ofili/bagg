@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -32,11 +32,7 @@ import { InvoiceMobileSummary } from '@/components/mobile/InvoiceMobileSummary';
 import { UpgradeModal } from '@/components/billing';
 import { MoneyField } from '@/components/ui/MoneyField';
 import { Money } from '@/components/money/Money';
-import {
-  StatusPill,
-  StatusTimeline,
-  type StatusEvent,
-} from '@/components/status';
+import { StatusPill, StatusTimeline } from '@/components/status';
 import { useToast, type ToastAction } from '@/components/ui/Toast';
 import {
   Alert,
@@ -52,217 +48,32 @@ import {
   buttonStyles,
 } from '@/components/ui';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
+import { useInvoiceDetail } from '@/hooks/useInvoiceDetail';
 import { cleanAmount, toMinor } from '@/lib/amount';
 import { formatDate } from '@/lib/date';
-
-const API_BASE = '/api';
-
-interface InvoiceRevision {
-  id: string;
-  invoice_id: string;
-  version: number;
-  subtotal_minor: number;
-  discount_minor: number;
-  tax_minor: number;
-  wht_minor?: number;
-  total_minor: number;
-  items_snapshot: Array<{
-    description: string;
-    quantity: number;
-    unit_price_minor: number;
-    total_minor?: number;
-  }>;
-  reason?: string | null;
-  created_at: string;
-}
-
-interface ReminderJob {
-  id: string;
-  invoice_id: string;
-  reminder_type: string;
-  channel: string;
-  scheduled_for: string;
-  status: string;
-  sent_at?: string | null;
-}
-
-interface PaymentClaim {
-  id: string;
-  amount_minor: number;
-  payment_date: string;
-  reference?: string | null;
-  proof_file_url?: string | null;
-  status: string;
-  rejection_reason?: string | null;
-  confirmed_at?: string | null;
-  created_at: string;
-}
-
-interface InvoiceDetail {
-  id: string;
-  bagg_reference: string;
-  invoice_number: string;
-  client_id: string;
-  client_name?: string | null;
-  client_email?: string | null;
-  currency: string;
-  status: string;
-  user_facing_status?: string | null;
-  remaining_minor?: number;
-  issue_date: string;
-  due_date: string;
-  items: Array<{
-    id: string;
-    position?: number;
-    description: string;
-    quantity: number;
-    unit_price_minor: number;
-    total_minor: number;
-  }>;
-  subtotal_minor: number;
-  discount_minor: number;
-  tax_rate_percent?: number;
-  tax_minor: number;
-  total_minor: number;
-  balance_due_minor?: number;
-  wht_minor?: number;
-  net_payable_minor?: number;
-  amount_paid_minor: number;
-  notes?: string | null;
-  wht_credit_note_number?: string | null;
-  version?: number;
-  share_token?: string | null;
-  recurring_schedule_id?: string | null;
-  recurring_label?: string | null;
-  recurring_period_key?: string | null;
-  latest_claim?: PaymentClaim | null;
-  latest_receipt?: {
-    id: string;
-    receipt_number: string;
-    amount_paid_minor: number;
-    balance_remaining_minor?: number;
-    payment_date?: string;
-    payment_method?: string;
-    reference?: string | null;
-    confirmation_source?: string;
-    provider?: string | null;
-    verification_code?: string;
-    share_token?: string | null;
-  } | null;
-  created_at: string;
-}
-
-interface InvoiceReceipt {
-  id: string;
-  receipt_number: string;
-  invoice_id: string;
-  invoice_number: string;
-  client_name?: string | null;
-  currency: string;
-  amount_paid_minor: number;
-  balance_remaining_minor: number;
-  payment_date: string;
-  payment_method: string;
-  reference?: string | null;
-  is_verified: boolean;
-  share_url?: string | null;
-  created_at: string;
-}
-
-interface InvoiceSendResult {
-  detail?: string;
-  message?: string;
-  email_sent?: boolean;
-  email_queued?: boolean;
-  recipient_email?: string | null;
-  whatsapp_url?: string | null;
-}
-
-const PAYMENT_METHODS = [
-  { value: 'bank_transfer', label: 'Bank transfer' },
-  { value: 'card', label: 'Card' },
-  { value: 'mobile_money', label: 'Mobile money' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'manual', label: 'Other' },
-];
-
-const TERMINAL_STATUSES = ['paid', 'cancelled', 'void'];
-
-function todayIso(): string {
-  const date = new Date();
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
-}
-
-function safeAmount(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.max(0, value)
-    : 0;
-}
-
-function safeExternalUrl(value?: string | null): string | null {
-  if (!value) return null;
-
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
-async function readError(
-  response: Response,
-  fallback: string,
-): Promise<Error> {
-  const result = await response.json().catch(() => ({}));
-
-  return new Error(
-    result.detail || result.message || fallback,
-  );
-}
-
-async function fetchOptional<T>(
-  url: string,
-): Promise<{ data: T | null; failed: boolean }> {
-  try {
-    const response = await fetch(url, {
-      credentials: 'include',
-      cache: 'no-store',
-    });
-
-    if (!response.ok) {
-      return { data: null, failed: true };
-    }
-
-    return {
-      data: (await response.json()) as T,
-      failed: false,
-    };
-  } catch {
-    return { data: null, failed: true };
-  }
-}
-
-function getReceiptItems(data: unknown): InvoiceReceipt[] | null {
-  if (Array.isArray(data)) {
-    return data as InvoiceReceipt[];
-  }
-
-  if (
-    data !== null &&
-    typeof data === 'object' &&
-    'items' in data &&
-    Array.isArray(data.items)
-  ) {
-    return data.items as InvoiceReceipt[];
-  }
-
-  return null;
-}
+import {
+  confirmClaim,
+  deliverInvoice,
+  finalizeInvoice,
+  recallInvoice,
+  recordPayment,
+  regenerateShareLink,
+  rejectClaim,
+  requestWhatsAppNudge,
+  saveClientEmail,
+  updateWhtCreditNote,
+} from '@/lib/invoice-api';
+import {
+  PAYMENT_METHODS,
+  deriveInvoiceState,
+  invoiceShareLinks,
+  safeAmount,
+  safeExternalUrl,
+  todayIso,
+  validateDeliveryEmail,
+  validateRecordPayment,
+  type PaymentClaim,
+} from '@/lib/invoice-detail';
 
 export default function InvoiceDetailPage() {
   const params = useParams();
@@ -270,20 +81,21 @@ export default function InvoiceDetailPage() {
     ? params.id[0]
     : (params?.id as string | undefined);
 
-  const requestSequence = useRef(0);
+  const {
+    invoice,
+    events,
+    claims,
+    receipts,
+    revisions,
+    reminders,
+    eventsError,
+    claimsError,
+    receiptsError,
+    loading,
+    error,
+    reload: loadInvoice,
+  } = useInvoiceDetail(invoiceId);
 
-  const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
-  const [events, setEvents] = useState<StatusEvent[]>([]);
-  const [claims, setClaims] = useState<PaymentClaim[]>([]);
-  const [receipts, setReceipts] = useState<InvoiceReceipt[]>([]);
-  const [receiptsError, setReceiptsError] = useState<string | null>(null);
-  const [eventsError, setEventsError] = useState<string | null>(null);
-  const [claimsError, setClaimsError] = useState<string | null>(null);
-  const [revisions, setRevisions] = useState<InvoiceRevision[]>([]);
-  const [reminders, setReminders] = useState<ReminderJob[]>([]);
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const { toast } = useToast();
 
@@ -336,170 +148,20 @@ export default function InvoiceDetailPage() {
     return () => setCurrentLabel(null);
   }, [invoice?.invoice_number, setCurrentLabel]);
 
-  /**
-   * The invoice itself is the required resource. Events, claims, receipts,
-   * revisions and reminders are supporting resources and must not prevent
-   * the invoice from loading.
-   *
-   * A monotonically increasing request ID prevents a slower earlier request
-   * from overwriting a newer reload or a different route's invoice.
-   */
-  const loadInvoice = useCallback(async () => {
-    if (!invoiceId) {
-      setError('No invoice was specified.');
-      setLoading(false);
-      return;
-    }
+  const {
+    netPayable,
+    paidMinor,
+    balanceMinor,
+    pendingClaims,
+    hasPendingClaims,
+    canRecordPayment,
+    canRecall,
+  } = deriveInvoiceState(invoice, claims, claimsError);
 
-    const requestId = ++requestSequence.current;
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const invoiceResponse = await fetch(
-        `${API_BASE}/invoices/${encodeURIComponent(invoiceId)}`,
-        {
-          credentials: 'include',
-          cache: 'no-store',
-        },
-      );
-
-      if (!invoiceResponse.ok) {
-        throw await readError(
-          invoiceResponse,
-          'Invoice could not be loaded.',
-        );
-      }
-
-      const invoiceData = (await invoiceResponse.json()) as InvoiceDetail;
-
-      if (requestId !== requestSequence.current) return;
-
-      setInvoice(invoiceData);
-
-      const [
-        eventsResult,
-        claimsResult,
-        receiptsResult,
-        revisionsResult,
-        remindersResult,
-      ] = await Promise.all([
-        fetchOptional<StatusEvent[]>(
-          `${API_BASE}/invoices/${encodeURIComponent(invoiceId)}/status-events`,
-        ),
-        fetchOptional<PaymentClaim[]>(
-          `${API_BASE}/invoices/${encodeURIComponent(invoiceId)}/claims`,
-        ),
-        fetchOptional<unknown>(
-          `${API_BASE}/receipts?invoice_id=${encodeURIComponent(invoiceId)}`,
-        ),
-        fetchOptional<InvoiceRevision[]>(
-          `${API_BASE}/invoices/${encodeURIComponent(invoiceId)}/revisions`,
-        ),
-        fetchOptional<ReminderJob[]>(
-          `${API_BASE}/reminders/invoices/${encodeURIComponent(invoiceId)}`,
-        ),
-      ]);
-
-      if (requestId !== requestSequence.current) return;
-
-      setEvents(eventsResult.data ?? []);
-      setEventsError(
-        eventsResult.failed ? 'Status history could not be loaded.' : null,
-      );
-
-      setClaims(claimsResult.data ?? []);
-      setClaimsError(
-        claimsResult.failed ? 'Payment claims could not be loaded.' : null,
-      );
-
-      const receiptItems = receiptsResult.data
-        ? getReceiptItems(receiptsResult.data)
-        : null;
-
-      setReceipts(receiptItems ?? []);
-      setReceiptsError(
-        receiptsResult.failed || receiptItems === null
-          ? 'Receipt history could not be loaded.'
-          : null,
-      );
-
-      setRevisions(revisionsResult.data ?? []);
-      setReminders(remindersResult.data ?? []);
-    } catch (err: unknown) {
-      if (requestId !== requestSequence.current) return;
-
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Invoice could not be loaded.',
-      );
-    } finally {
-      if (requestId === requestSequence.current) {
-        setLoading(false);
-      }
-    }
-  }, [invoiceId]);
-
-  useEffect(() => {
-    void loadInvoice();
-
-    return () => {
-      requestSequence.current += 1;
-    };
-  }, [loadInvoice]);
-
-  const netPayable =
-    invoice?.net_payable_minor && invoice.net_payable_minor > 0
-      ? invoice.net_payable_minor
-      : (invoice?.total_minor ?? 0);
-
-  const paidMinor = safeAmount(invoice?.amount_paid_minor);
-
-  const balanceMinor = invoice
-    ? safeAmount(
-        invoice.remaining_minor ??
-          invoice.balance_due_minor ??
-          Math.max(0, netPayable - paidMinor),
-      )
-    : 0;
-
-  const pendingClaims = claims.filter(
-    (claim) => claim.status === 'pending',
+  const { shareUrl, whatsappHref } = invoiceShareLinks(
+    invoice,
+    typeof window !== 'undefined' ? window.location.origin : null,
   );
-
-  const hasPendingClaims = pendingClaims.length > 0;
-
-  const canRecordPayment = Boolean(
-    invoice &&
-      invoice.status !== 'draft' &&
-      !TERMINAL_STATUSES.includes(invoice.status) &&
-      !hasPendingClaims &&
-      !claimsError &&
-      balanceMinor > 0,
-  );
-
-  const canRecall = Boolean(
-    invoice &&
-      ['issued', 'sent', 'viewed', 'overdue'].includes(invoice.status) &&
-      paidMinor === 0 &&
-      !hasPendingClaims &&
-      !claimsError,
-  );
-
-  const shareUrl =
-    invoice?.share_token && typeof window !== 'undefined'
-      ? `${window.location.origin}/i/${invoice.share_token}`
-      : null;
-
-  const whatsappHref = invoice?.share_token
-    ? `https://wa.me/?text=${encodeURIComponent(
-        `Hi ${invoice.client_name || 'there'}, here is invoice ${invoice.invoice_number}: ${
-          typeof window !== 'undefined' ? window.location.origin : ''
-        }/i/${invoice.share_token}`,
-      )}`
-    : undefined;
 
   const copyShareLink = async () => {
     if (!shareUrl) return;
@@ -535,31 +197,15 @@ export default function InvoiceDetailPage() {
 
     if (!invoice || !canRecordPayment || saving) return;
 
-    if (hasPendingClaims) {
-      setFormError(
-        'Resolve the pending payment claim before recording another payment.',
-      );
-      return;
-    }
+    const check = validateRecordPayment({
+      hasPendingClaims,
+      confirmed,
+      amountMinor: toMinor(amount),
+      balanceMinor,
+    });
 
-    if (!confirmed) {
-      setFormError(
-        'Confirm that the funds have arrived before recording this payment.',
-      );
-      return;
-    }
-
-    const amountMinor = toMinor(amount);
-
-    if (amountMinor <= 0) {
-      setFormError('Enter the amount you received.');
-      return;
-    }
-
-    if (amountMinor > balanceMinor) {
-      setFormError(
-        'The amount received cannot exceed the outstanding balance.',
-      );
+    if (!check.ok) {
+      setFormError(check.error);
       return;
     }
 
@@ -567,25 +213,12 @@ export default function InvoiceDetailPage() {
       setSaving(true);
       setFormError(null);
 
-      const response = await fetch(
-        `${API_BASE}/receipts/invoice/${invoice.id}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            amount_paid_minor: amountMinor,
-            payment_date: paymentDate,
-            payment_method: paymentMethod,
-            reference: reference.trim() || null,
-            confirm_received: true,
-          }),
-        },
-      );
-
-      if (!response.ok) {
-        throw await readError(response, 'Failed to record payment.');
-      }
+      await recordPayment(invoice.id, {
+        amountMinor: check.amountMinor,
+        paymentDate,
+        paymentMethod,
+        reference,
+      });
 
       setShowReceiptModal(false);
       notify('Payment recorded successfully.');
@@ -606,19 +239,7 @@ export default function InvoiceDetailPage() {
       setConfirmingClaimId(claim.id);
       setActionError(null);
 
-      const response = await fetch(
-        `${API_BASE}/invoices/${invoice.id}/claims/${claim.id}/confirm`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({}),
-        },
-      );
-
-      if (!response.ok) {
-        throw await readError(response, 'Failed to confirm claim.');
-      }
+      await confirmClaim(invoice.id, claim.id);
 
       notify('Payment claim confirmed.');
       await loadInvoice();
@@ -648,21 +269,7 @@ export default function InvoiceDetailPage() {
       setSavingClaimReject(true);
       setActionError(null);
 
-      const response = await fetch(
-        `${API_BASE}/invoices/${invoice.id}/claims/${rejectingClaim.id}/reject`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            rejection_reason: rejectClaimReason.trim(),
-          }),
-        },
-      );
-
-      if (!response.ok) {
-        throw await readError(response, 'Could not reject payment claim.');
-      }
+      await rejectClaim(invoice.id, rejectingClaim.id, rejectClaimReason);
 
       setRejectingClaim(null);
       setRejectClaimReason('');
@@ -686,20 +293,7 @@ export default function InvoiceDetailPage() {
       setSendingInvoice(true);
       setActionError(null);
 
-      const response = await fetch(
-        `${API_BASE}/invoices/${invoice.id}/finalize`,
-        {
-          method: 'POST',
-          credentials: 'include',
-        },
-      );
-
-      if (!response.ok) {
-        throw await readError(
-          response,
-          'Could not approve and issue this invoice.',
-        );
-      }
+      await finalizeInvoice(invoice.id);
 
       toast({
         tone: 'success',
@@ -754,18 +348,11 @@ export default function InvoiceDetailPage() {
 
     const email = deliveryEmail.trim();
 
-    if (method === 'email') {
-      if (!email) {
-        setActionError(
-          'Enter the client’s email address, or choose WhatsApp.',
-        );
-        return;
-      }
+    const emailError = method === 'email' ? validateDeliveryEmail(email) : null;
 
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        setActionError('Enter a valid email address.');
-        return;
-      }
+    if (emailError) {
+      setActionError(emailError);
+      return;
     }
 
     // Open during the click event so that the browser is less likely to
@@ -783,54 +370,19 @@ export default function InvoiceDetailPage() {
         method === 'email' &&
         email !== (invoice.client_email || '').trim()
       ) {
-        const clientResponse = await fetch(
-          `${API_BASE}/clients/${invoice.client_id}`,
-          {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ email }),
-          },
-        );
-
-        if (!clientResponse.ok) {
-          throw await readError(
-            clientResponse,
-            'Could not save the client email address.',
-          );
-        }
+        await saveClientEmail(invoice.client_id, email);
       }
 
-      const sendResponse = await fetch(
-        `${API_BASE}/invoices/${invoice.id}/send`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            send_email: method === 'email',
-          }),
-        },
-      );
+      const outcome = await deliverInvoice(invoice.id, method);
 
-      const result = (await sendResponse
-        .json()
-        .catch(() => ({}))) as InvoiceSendResult;
-
-      if (!sendResponse.ok) {
-        if (sendResponse.status === 402) {
-          whatsappTab?.close();
-          setShowDeliveryDialog(false);
-          setShowUpgradeModal(true);
-          return;
-        }
-
-        throw new Error(
-          result.detail ||
-            result.message ||
-            'Could not deliver this invoice.',
-        );
+      if (outcome.kind === 'upgrade_required') {
+        whatsappTab?.close();
+        setShowDeliveryDialog(false);
+        setShowUpgradeModal(true);
+        return;
       }
+
+      const { result } = outcome;
 
       if (method === 'email') {
         if (result.email_sent) {
@@ -894,21 +446,7 @@ export default function InvoiceDetailPage() {
       setRecalling(true);
       setActionError(null);
 
-      const response = await fetch(
-        `${API_BASE}/invoices/${invoice.id}/recall`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            reason: recallReason.trim() || undefined,
-          }),
-        },
-      );
-
-      if (!response.ok) {
-        throw await readError(response, 'Could not recall invoice.');
-      }
+      await recallInvoice(invoice.id, recallReason);
 
       setShowRecallDialog(false);
       setRecallReason('');
@@ -941,24 +479,7 @@ export default function InvoiceDetailPage() {
       setSavingWht(true);
       setActionError(null);
 
-      const response = await fetch(
-        `${API_BASE}/invoices/${invoice.id}/wht`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            wht_credit_note_number: whtCreditNoteNumber.trim(),
-          }),
-        },
-      );
-
-      if (!response.ok) {
-        throw await readError(
-          response,
-          'Could not update WHT credit note.',
-        );
-      }
+      await updateWhtCreditNote(invoice.id, whtCreditNoteNumber);
 
       setShowWhtDialog(false);
       notify('WHT credit note number recorded.');
@@ -981,29 +502,9 @@ export default function InvoiceDetailPage() {
       setNudgingWhatsApp(true);
       setActionError(null);
 
-      const response = await fetch(
-        `${API_BASE}/reminders/invoices/${invoice.id}/nudge/whatsapp`,
-        {
-          credentials: 'include',
-        },
-      );
+      const whatsappUrl = await requestWhatsAppNudge(invoice.id);
 
-      if (!response.ok) {
-        throw await readError(
-          response,
-          'Could not generate WhatsApp reminder.',
-        );
-      }
-
-      const result = await response.json();
-
-      if (!result.whatsapp_url) {
-        throw new Error(
-          'A WhatsApp reminder link could not be generated.',
-        );
-      }
-
-      window.open(result.whatsapp_url, '_blank');
+      window.open(whatsappUrl, '_blank');
       notify('WhatsApp reminder opened.');
     } catch (err: unknown) {
       setActionError(
@@ -1029,20 +530,7 @@ export default function InvoiceDetailPage() {
       setRegeneratingLink(true);
       setActionError(null);
 
-      const response = await fetch(
-        `${API_BASE}/invoices/${invoice.id}/share-link/regenerate`,
-        {
-          method: 'POST',
-          credentials: 'include',
-        },
-      );
-
-      if (!response.ok) {
-        throw await readError(
-          response,
-          'Could not regenerate share link.',
-        );
-      }
+      await regenerateShareLink(invoice.id);
 
       notify('New public share link generated.');
       await loadInvoice();

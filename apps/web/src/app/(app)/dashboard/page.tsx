@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Plus } from "@phosphor-icons/react";
 
@@ -20,6 +20,7 @@ import {
   PageHeader,
   buttonStyles,
 } from "@/components/ui";
+import { useMeQuery } from "@/hooks/useMe";
 import { cn } from "@/lib/cn";
 
 const API_BASE = "/api";
@@ -33,52 +34,22 @@ interface DashboardProfile {
 }
 
 function useDashboardProfile(): DashboardProfile {
-  const [profile, setProfile] = useState<DashboardProfile>({
-    name: "",
-    workspaceId: null,
-    loaded: false,
-  });
+  const { data, isPending } = useMeQuery();
 
-  useEffect(() => {
-    let live = true;
+  return useMemo<DashboardProfile>(() => {
+    const fullName = data?.user?.full_name?.trim();
+    const businessName = data?.workspace?.business_name?.trim();
+    const workspaceId = data?.workspace?.id;
 
-    fetch(`${API_BASE}/auth/me`, {
-      credentials: "include",
-      cache: "no-store",
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data) => {
-        if (!live) return;
-
-        const fullName = data?.user?.full_name?.trim();
-        const businessName = data?.workspace?.business_name?.trim();
-        const workspaceId = data?.workspace?.id;
-
-        setProfile({
-          name: fullName ? fullName.split(/\s+/)[0] : businessName || "",
-          workspaceId:
-            typeof workspaceId === "string" && workspaceId.length > 0
-              ? workspaceId
-              : null,
-          loaded: true,
-        });
-      })
-      .catch(() => {
-        if (live) {
-          setProfile({
-            name: "",
-            workspaceId: null,
-            loaded: true,
-          });
-        }
-      });
-
-    return () => {
-      live = false;
+    return {
+      name: fullName ? fullName.split(/\s+/)[0] : businessName || "",
+      workspaceId:
+        typeof workspaceId === "string" && workspaceId.length > 0
+          ? workspaceId
+          : null,
+      loaded: !isPending,
     };
-  }, []);
-
-  return profile;
+  }, [data, isPending]);
 }
 
 function DashboardSkeleton() {

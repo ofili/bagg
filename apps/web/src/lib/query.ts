@@ -24,6 +24,13 @@ export class ApiHttpError extends Error {
   }
 }
 
+/** Build an error from a failed response, preferring the server's own reason. */
+export async function readError(response: Response, fallback: string): Promise<ApiHttpError> {
+  const result = await response.json().catch(() => ({}));
+
+  return new ApiHttpError(response.status, result.detail || result.message || fallback);
+}
+
 export async function fetchJson<T>(
   path: string,
   init: { signal?: AbortSignal } = {},

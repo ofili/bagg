@@ -230,6 +230,37 @@ export default function FeaturesPage() {
           </div>
         </MarketingSection>
 
+        {/* ENGAGEMENTS */}
+        <MarketingSection
+          spacing="large"
+          border="both"
+          className="bg-grape text-on-grape"
+        >
+          <div className="grid gap-8 lg:grid-cols-[1fr_auto] lg:items-center">
+            <div>
+              <p className="text-caption font-extrabold uppercase tracking-[0.16em]">
+                for jobs with costs
+              </p>
+              <h2 className="mt-3 text-title-l font-extrabold tracking-tight sm:text-4xl">
+                Know what each job really earns.
+              </h2>
+              <p className="mt-4 max-w-xl text-body-l text-on-grape/90">
+                When a quote is accepted, Bagg opens an engagement. Log costs,
+                get your client&apos;s approval when spending grows, and see
+                your margin.
+              </p>
+            </div>
+
+            <Link
+              href="/features/engagements"
+              className={buttonStyles({ size: "lg", variant: "outline" })}
+            >
+              See engagements
+              <ArrowRight aria-hidden className="h-4 w-4" />
+            </Link>
+          </div>
+        </MarketingSection>
+
         {/* CURRENCY */}
         <section className="bg-cream py-20 sm:py-28 lg:py-32">
           <Container>

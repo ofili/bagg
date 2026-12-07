@@ -40,6 +40,20 @@ import {
   TextField,
 } from '@/components/ui';
 
+import {
+  EMPTY_FORM,
+  formFromProfile,
+  formToPayload,
+  methodFromProfile,
+  normaliseProfile,
+  profileIsUsable,
+  profileMethods,
+  validateForm,
+  type PaymentMethod,
+  type PaymentProfile,
+  type ProfileForm,
+} from '@/lib/payment-profile';
+
 const API_BASE = '/api';
 
 const CURRENCIES = [
@@ -51,37 +65,6 @@ const CURRENCIES = [
   { value: 'KES', label: 'KES · Kenyan shilling' },
   { value: 'ZAR', label: 'ZAR · South African rand' },
 ];
-
-interface PaymentProfile {
-  id: string;
-  workspace_id?: string;
-  currency: string;
-  bank_name?: string | null;
-  account_name?: string | null;
-  account_number?: string | null;
-  routing_number?: string | null;
-  payment_link?: string | null;
-  mobile_money_number?: string | null;
-  instructions?: string | null;
-  is_default: boolean;
-  is_usable?: boolean;
-  methods?: string[];
-  created_at?: string;
-}
-
-interface ProfileForm {
-  currency: string;
-  bank_name: string;
-  account_name: string;
-  account_number: string;
-  routing_number: string;
-  payment_link: string;
-  mobile_money_number: string;
-  instructions: string;
-  is_default: boolean;
-}
-
-type PaymentMethod = 'bank' | 'link' | 'mobile_money' | 'instructions';
 
 const PAYMENT_METHODS: {
   value: PaymentMethod;
@@ -127,25 +110,6 @@ interface PendingStepUp {
   resumeEditor: boolean;
 }
 
-const EMPTY_FORM: ProfileForm = {
-  currency: 'NGN',
-  bank_name: '',
-  account_name: '',
-  account_number: '',
-  routing_number: '',
-  payment_link: '',
-  mobile_money_number: '',
-  instructions: '',
-  is_default: true,
-};
-
-const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  bank_transfer: 'Bank transfer',
-  payment_link: 'Payment link',
-  mobile_money: 'Mobile money',
-  instructions: 'Payment instructions',
-};
-
 function errorText(err: unknown, fallback: string) {
   return err instanceof Error ? err.message : fallback;
 }
@@ -153,189 +117,6 @@ function errorText(err: unknown, fallback: string) {
 async function responseError(response: Response, fallback: string) {
   const data = await response.json().catch(() => ({}));
   return data.detail || data.message || fallback;
-}
-
-function normaliseProfile(profile: PaymentProfile): PaymentProfile {
-  return {
-    ...profile,
-    bank_name: profile.bank_name || null,
-    account_name: profile.account_name || null,
-    account_number: profile.account_number || null,
-    routing_number: profile.routing_number || null,
-    payment_link: profile.payment_link || null,
-    mobile_money_number: profile.mobile_money_number || null,
-    instructions: profile.instructions || null,
-  };
-}
-
-function methodFromProfile(profile: PaymentProfile): PaymentMethod {
-  if (profile.bank_name || profile.account_number) return 'bank';
-  if (profile.payment_link) return 'link';
-  if (profile.mobile_money_number) return 'mobile_money';
-  return 'instructions';
-}
-
-function profileMethods(profile: PaymentProfile): string[] {
-  if (Array.isArray(profile.methods)) {
-    return profile.methods.map(
-      (method) => PAYMENT_METHOD_LABELS[method] ?? method,
-    );
-  }
-
-  // Compatibility fallback for API responses that do not yet expose methods.
-  const methods: string[] = [];
-
-  if (profile.bank_name || profile.account_number) {
-    methods.push('Bank transfer');
-  }
-
-  if (profile.payment_link) {
-    methods.push('Payment link');
-  }
-
-  if (profile.mobile_money_number) {
-    methods.push('Mobile money');
-  }
-
-  if (profile.instructions && methods.length === 0) {
-    methods.push('Payment instructions');
-  }
-
-  return methods;
-}
-
-function profileIsUsable(profile: PaymentProfile): boolean {
-  if (typeof profile.is_usable === 'boolean') {
-    return profile.is_usable;
-  }
-
-  // Compatibility fallback for older API responses.
-  const bankValues = [
-    profile.bank_name,
-    profile.account_name,
-    profile.account_number,
-  ];
-
-  const hasAnyBankValue = bankValues.some((value) =>
-    Boolean(value?.trim()),
-  );
-
-  const hasCompleteBank = bankValues.every((value) =>
-    Boolean(value?.trim()),
-  );
-
-  if (hasAnyBankValue && !hasCompleteBank) {
-    return false;
-  }
-
-  const hasLink = Boolean(profile.payment_link?.trim());
-
-  if (hasLink) {
-    try {
-      const url = new URL(profile.payment_link!);
-
-      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-        return false;
-      }
-    } catch {
-      return false;
-    }
-  }
-
-  const hasMobile = Boolean(profile.mobile_money_number?.trim());
-
-  if (hasMobile && !profile.account_name?.trim()) {
-    return false;
-  }
-
-  return (
-    hasCompleteBank ||
-    hasLink ||
-    (hasMobile && Boolean(profile.account_name?.trim())) ||
-    Boolean(profile.instructions?.trim())
-  );
-}
-
-function formFromProfile(profile: PaymentProfile): ProfileForm {
-  return {
-    currency: profile.currency,
-    bank_name: profile.bank_name || '',
-    account_name: profile.account_name || '',
-    account_number: profile.account_number || '',
-    routing_number: profile.routing_number || '',
-    payment_link: profile.payment_link || '',
-    mobile_money_number: profile.mobile_money_number || '',
-    instructions: profile.instructions || '',
-    is_default: profile.is_default,
-  };
-}
-
-function formToPayload(form: ProfileForm, method: PaymentMethod) {
-  return {
-    currency: form.currency,
-    bank_name: method === 'bank' ? form.bank_name.trim() || null : null,
-    account_name:
-      method === 'bank' || method === 'mobile_money'
-        ? form.account_name.trim() || null
-        : null,
-    account_number:
-      method === 'bank' ? form.account_number.trim() || null : null,
-    routing_number:
-      method === 'bank' ? form.routing_number.trim() || null : null,
-    payment_link: method === 'link' ? form.payment_link.trim() || null : null,
-    mobile_money_number:
-      method === 'mobile_money'
-        ? form.mobile_money_number.trim() || null
-        : null,
-    instructions: form.instructions.trim() || null,
-    is_default: form.is_default,
-  };
-}
-
-function validateForm(
-  form: ProfileForm,
-  method: PaymentMethod,
-): string | null {
-  if (method === 'bank') {
-    if (
-      !form.bank_name.trim() ||
-      !form.account_name.trim() ||
-      !form.account_number.trim()
-    ) {
-      return 'Enter the bank name, account name and account number.';
-    }
-  }
-
-  if (method === 'link') {
-    if (!form.payment_link.trim()) {
-      return 'Enter the payment link your clients should use.';
-    }
-
-    try {
-      const url = new URL(form.payment_link.trim());
-
-      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-        return 'The payment link must use HTTP or HTTPS.';
-      }
-    } catch {
-      return 'Enter a valid payment link beginning with https:// or http://.';
-    }
-  }
-
-  if (method === 'mobile_money') {
-    if (
-      !form.mobile_money_number.trim() ||
-      !form.account_name.trim()
-    ) {
-      return 'Enter the mobile money number and the account name.';
-    }
-  }
-
-  if (method === 'instructions' && !form.instructions.trim()) {
-    return 'Enter the payment instructions your clients should follow.';
-  }
-
-  return null;
 }
 
 export default function PaymentSettingsPage() {

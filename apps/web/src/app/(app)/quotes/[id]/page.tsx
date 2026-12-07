@@ -4,6 +4,26 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/Toast';
+import { useQuoteDetail } from '@/hooks/useQuoteDetail';
+import { todayIso } from '@/lib/date';
+import {
+  convertQuote,
+  issueQuote,
+  prepareQuoteLink,
+  prepareQuoteWhatsApp,
+  saveQuote,
+} from '@/lib/quote-api';
+import {
+  DEFAULT_REVISION_REASON,
+  canStartRevision,
+  isEditableDraft,
+  newDraftItem,
+  quoteToForm,
+  validateQuoteForm,
+  type DraftItem,
+  type QuoteDetail,
+  type QuoteForm,
+} from '@/lib/quote-detail';
 import {
   ArrowCounterClockwise,
   ArrowLeft,
@@ -62,143 +82,20 @@ const SUPPORTED_CURRENCIES = [
 ];
 
 
-type QuoteLineItem = {
-  id: string;
-  position: number;
-  description: string;
-  quantity: number;
-  unit_price_minor: number;
-  total_minor: number;
-};
-
-type QuoteDetail = {
-  id: string;
-  bagg_reference: string;
-  quote_number: string;
-  workspace_id: string;
-  client_id: string;
-  client_name?: string | null;
-  client_email?: string | null;
-  sequence_number: number;
-  version: number;
-  last_revised_at?: string | null;
-  currency: string;
-  status: string;
-  is_expired: boolean;
-  issue_date: string;
-  expires_at: string;
-  items: QuoteLineItem[];
-  subtotal_minor: number;
-  discount_minor: number;
-  tax_rate_percent: number;
-  tax_minor: number;
-  total_minor: number;
-  wht_rate_percent: number;
-  wht_minor: number;
-  net_payable_minor: number;
-  deposit_percentage?: number | null;
-  deposit_amount_minor?: number | null;
-  notes?: string | null;
-  share_token?: string | null;
-  share_url?: string | null;
-  whatsapp_share_url?: string | null;
-  sent_at?: string | null;
-  viewed_at?: string | null;
-  email_delivery_status?: string | null;
-  review_requested_at?: string | null;
-  review_reason?: string | null;
-  accepted_at?: string | null;
-  accepted_by_name?: string | null;
-  declined_at?: string | null;
-  decline_reason?: string | null;
-  invoice_id?: string | null;
-  invoice_number?: string | null;
-  invoice_status?: string | null;
-  effective_status?: string | null;
-  has_expense_policy?: boolean | null;
-  expense_policy?: {
-    reimbursable_categories?: string[];
-    per_expense_threshold_minor?: number | null;
-    total_expense_cap_minor?: number | null;
-    client_approval_required?: boolean;
-  } | null;
-  created_at: string;
-  updated_at: string;
-};
-
-type Revision = {
-  id: string;
-  quote_id: string;
-  version: number;
-  subtotal_minor: number;
-  discount_minor: number;
-  tax_rate_percent: number;
-  tax_minor: number;
-  total_minor: number;
-  wht_rate_percent: number;
-  wht_minor: number;
-  net_payable_minor: number;
-  deposit_amount_minor?: number | null;
-  items_snapshot: Array<{
-    description: string;
-    quantity: number;
-    unit_price_minor: number;
-    total_minor?: number;
-  }>;
-  revised_reason?: string | null;
-  created_at: string;
-};
-
-type DraftItem = {
-  _key: string;
-  description: string;
-  quantity: string;
-  unit_price: string;
-};
-
 type Notice = { kind: 'success' | 'error'; message: string };
-
-async function readError(response: Response, fallback: string): Promise<Error> {
-  const body = await response.json().catch(() => ({}));
-  return new Error(body.detail || body.message || fallback);
-}
-
-function toMinor(value: string): number {
-  const amount = Number(value);
-  if (!Number.isFinite(amount) || amount < 0) return 0;
-  return Math.round(amount * 100);
-}
-
-function fromMinor(value: number | null | undefined): string {
-  return ((value || 0) / 100).toFixed(2);
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function isEditableDraft(quote: QuoteDetail): boolean {
-  return quote.status === 'draft';
-}
-
-function canStartRevision(quote: QuoteDetail): boolean {
-  return [
-    'issued',
-    'sent',
-    'viewed',
-    'review_requested',
-    'declined',
-  ].includes(quote.status);
-}
 
 export default function QuoteDetailPage() {
   const params = useParams();
   const quoteId = params?.id as string;
 
-  const [quote, setQuote] = useState<QuoteDetail | null>(null);
-  const [revisions, setRevisions] = useState<Revision[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [pageError, setPageError] = useState<string | null>(null);
+  const {
+    quote,
+    revisions,
+    loading,
+    error: pageError,
+    reload: loadQuote,
+    setQuote,
+  } = useQuoteDetail(quoteId);
   const [notice, setNotice] = useState<Notice | null>(null);
   const { toast } = useToast();
 
@@ -256,14 +153,7 @@ export default function QuoteDetailPage() {
     try {
       setConverting(true);
       setNotice(null);
-      const response = await fetch(`${API_BASE}/quotes/${quote.id}/convert`, {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (!response.ok) {
-        throw await readError(response, 'Could not convert this quotes to an invoice.');
-      }
-      const invoice = await response.json();
+      const invoice = await convertQuote(quote.id);
       setNotice({
         kind: 'success',
         message: `Quote ${quote.quote_number} converted to invoice ${invoice.invoice_number}.`,
@@ -272,20 +162,18 @@ export default function QuoteDetailPage() {
     } catch (error: unknown) {
       setNotice({
         kind: 'error',
-        message: error instanceof Error ? error.message : 'Could not convert quotes.',
+        message: error instanceof Error ? error.message : 'Could not convert this quote to an invoice.',
       });
     } finally {
       setConverting(false);
     }
   };
 
-  const [revisionReason, setRevisionReason] = useState(
-    'Scope or pricing adjustment',
-  );
+  const [revisionReason, setRevisionReason] = useState(DEFAULT_REVISION_REASON);
 
   const [clientId, setClientId] = useState('');
   const [currency, setCurrency] = useState('NGN');
-  const [issueDate, setIssueDate] = useState(today());
+  const [issueDate, setIssueDate] = useState(todayIso());
   const [expiresAt, setExpiresAt] = useState('');
   const [discount, setDiscount] = useState('0.00');
   const [taxRate, setTaxRate] = useState('0');
@@ -302,77 +190,33 @@ export default function QuoteDetailPage() {
     return () => setCurrentLabel(null);
   }, [quote?.quote_number, setCurrentLabel]);
 
-  const populateForm = (data: QuoteDetail) => {
-    setClientId(data.client_id);
-    setCurrency(data.currency);
-    setIssueDate(data.issue_date);
-    setExpiresAt(data.expires_at);
-    setDiscount(fromMinor(data.discount_minor));
-    setTaxRate(String(data.tax_rate_percent ?? 0));
-    setWhtRate(String(data.wht_rate_percent ?? 0));
-    setDepositPercentage(
-      data.deposit_percentage == null ? '' : String(data.deposit_percentage),
-    );
-    setNotes(data.notes || '');
-    setItems(
-      data.items.map((item) => ({
-        _key: item.id || Math.random().toString(36).slice(2, 9),
-        description: item.description,
-        quantity: String(item.quantity),
-        unit_price: fromMinor(item.unit_price_minor),
-      })),
-    );
-  };
+  const populateForm = useCallback((data: QuoteDetail) => {
+    const form = quoteToForm(data);
 
-  const loadQuote = useCallback(async () => {
-    if (!quoteId) return;
+    setClientId(form.clientId);
+    setCurrency(form.currency);
+    setIssueDate(form.issueDate);
+    setExpiresAt(form.expiresAt);
+    setDiscount(form.discount);
+    setTaxRate(form.taxRate);
+    setWhtRate(form.whtRate);
+    setDepositPercentage(form.depositPercentage);
+    setNotes(form.notes);
+    setItems(form.items);
+  }, []);
 
-    try {
-      setLoading(true);
-      setPageError(null);
-
-      const response = await fetch(`${API_BASE}/quotes/${quoteId}`, {
-        credentials: 'include',
-      });
-
-      if (!response.ok) {
-        throw await readError(response, 'Quote could not be loaded.');
-      }
-
-      const data = (await response.json()) as QuoteDetail;
-      setQuote(data);
-      populateForm(data);
-
-      // The revisions endpoint is added in the backend batch. Keep the
-      // detail page usable against the existing API while that work is pending.
-      const revisionsResponse = await fetch(
-        `${API_BASE}/quotes/${quoteId}/revisions`,
-        { credentials: 'include' },
-      );
-
-      if (revisionsResponse.ok) {
-        setRevisions((await revisionsResponse.json()) as Revision[]);
-      } else {
-        setRevisions([]);
-      }
-    } catch (error: unknown) {
-      setPageError(
-        error instanceof Error ? error.message : 'Quote could not be loaded.',
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [quoteId]);
-
+  // Fill the form from the quote, but never while it is being edited: a
+  // background refresh (coming back to the tab, say) must not wipe the
+  // changes someone is in the middle of typing.
   useEffect(() => {
-    void loadQuote();
-  }, [loadQuote]);
+    if (quote && !editing) populateForm(quote);
+  }, [quote, editing, populateForm]);
 
   const resetForm = () => {
     if (quote) populateForm(quote);
     setEditing(false);
     setRevisionMode(false);
-    setRevisionReason('Scope or pricing adjustment');
+    setRevisionReason(DEFAULT_REVISION_REASON);
   };
 
   const updateItem = (
@@ -390,7 +234,7 @@ export default function QuoteDetailPage() {
   const addItem = () => {
     setItems((current) => [
       ...current,
-      { _key: Math.random().toString(36).slice(2, 9), description: '', quantity: '1', unit_price: '0.00' },
+      newDraftItem(),
     ]);
   };
 
@@ -398,62 +242,23 @@ export default function QuoteDetailPage() {
     setItems((current) => current.filter((_, itemIndex) => itemIndex !== index));
   };
 
-  const buildPayload = () => ({
-    client_id: clientId,
-    currency: currency.trim().toUpperCase(),
-    issue_date: issueDate,
-    expires_at: expiresAt,
-    items: items.map((item) => ({
-      description: item.description.trim(),
-      quantity: Number(item.quantity),
-      unit_price_minor: toMinor(item.unit_price),
-    })),
-    discount_minor: toMinor(discount),
-    tax_rate_percent: Number(taxRate),
-    wht_rate_percent: Number(whtRate),
-    deposit_percentage:
-      depositPercentage.trim() === '' ? null : Number(depositPercentage),
-    notes: notes.trim() || null,
-  });
-
-  const validateForm = (): string | null => {
-    if (!clientId.trim()) return 'A client is required.';
-    if (!currency.trim()) return 'Currency is required.';
-    if (!issueDate || !expiresAt) return 'Issue and expiry dates are required.';
-    if (expiresAt < issueDate) return 'Expiry date cannot be before the issue date.';
-    if (items.length === 0) return 'Add at least one line item.';
-    for (const [index, item] of items.entries()) {
-      if (!item.description.trim()) {
-        return `Enter a description for line item ${index + 1}.`;
-      }
-      if (!Number.isInteger(Number(item.quantity)) || Number(item.quantity) < 1) {
-        return `Quantity for line item ${index + 1} must be a whole number of at least 1.`;
-      }
-      if (!Number.isFinite(Number(item.unit_price)) || Number(item.unit_price) < 0) {
-        return `Enter a valid unit price for line item ${index + 1}.`;
-      }
-    }
-    if (!Number.isFinite(Number(taxRate)) || Number(taxRate) < 0 || Number(taxRate) > 100) {
-      return 'Tax rate must be between 0 and 100.';
-    }
-    if (!Number.isFinite(Number(whtRate)) || Number(whtRate) < 0 || Number(whtRate) > 100) {
-      return 'WHT rate must be between 0 and 100.';
-    }
-    if (
-      depositPercentage.trim() !== '' &&
-      (!Number.isFinite(Number(depositPercentage)) ||
-        Number(depositPercentage) < 0 ||
-        Number(depositPercentage) > 100)
-    ) {
-      return 'Deposit percentage must be between 0 and 100.';
-    }
-    return null;
+  const form: QuoteForm = {
+    clientId,
+    currency,
+    issueDate,
+    expiresAt,
+    discount,
+    taxRate,
+    whtRate,
+    depositPercentage,
+    notes,
+    items,
   };
 
   const handleSave = async () => {
     if (!quote) return;
 
-    const validationError = validateForm();
+    const validationError = validateQuoteForm(form);
     if (validationError) {
       setNotice({ kind: 'error', message: validationError });
       return;
@@ -463,44 +268,26 @@ export default function QuoteDetailPage() {
       setSaving(true);
       setNotice(null);
 
-      const endpoint = revisionMode
-        ? `${API_BASE}/quotes/${quote.id}/revise`
-        : `${API_BASE}/quotes/${quote.id}`;
+      const updated = await saveQuote(
+        quote.id,
+        form,
+        revisionMode ? { reason: revisionReason } : undefined,
+      );
 
-      const response = await fetch(endpoint, {
-        method: revisionMode ? 'POST' : 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(
-          revisionMode
-            ? { ...buildPayload(), reason: revisionReason.trim() || 'Scope or pricing adjustment' }
-            : buildPayload(),
-        ),
-      });
-
-      if (!response.ok) {
-        throw await readError(
-          response,
-          revisionMode ? 'Could not create a revised quotes.' : 'Could not save quotes.',
-        );
-      }
-
-      const updated = (await response.json()) as QuoteDetail;
       setQuote(updated);
-      populateForm(updated);
       setEditing(false);
       setRevisionMode(false);
       setNotice({
         kind: 'success',
         message: revisionMode
           ? `Revision created for quote ${updated.quote_number}. Review it before issuing.`
-          : 'Draft quotes saved.',
+          : 'Draft quote saved.',
       });
       await loadQuote();
     } catch (error: unknown) {
       setNotice({
         kind: 'error',
-        message: error instanceof Error ? error.message : 'Could not save quotes.',
+        message: error instanceof Error ? error.message : 'Could not save the quote.',
       });
     } finally {
       setSaving(false);
@@ -514,14 +301,7 @@ export default function QuoteDetailPage() {
       setIssuing(true);
       setNotice(null);
 
-      const response = await fetch(`${API_BASE}/quotes/${quote.id}/finalize`, {
-        method: 'POST',
-        credentials: 'include',
-      });
-
-      if (!response.ok) {
-        throw await readError(response, 'Could not issue this quotes.');
-      }
+      await issueQuote(quote.id);
 
       setNotice({
         kind: 'success',
@@ -531,7 +311,7 @@ export default function QuoteDetailPage() {
     } catch (error: unknown) {
       setNotice({
         kind: 'error',
-        message: error instanceof Error ? error.message : 'Could not issue quotes.',
+        message: error instanceof Error ? error.message : 'Could not issue this quote.',
       });
     } finally {
       setIssuing(false);
@@ -545,23 +325,14 @@ export default function QuoteDetailPage() {
       setSending(true);
       setNotice(null);
 
-      const response = await fetch(`${API_BASE}/quotes/${quote.id}/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ send_email: false }),
-      });
+      const outcome = await prepareQuoteLink(quote.id);
 
-      if (!response.ok) {
-        if (response.status === 402) {
-          setShowUpgradeModal(true);
-          return;
-        }
-        throw await readError(response, 'Could not prepare the quotes for sharing.');
+      if (outcome.kind === 'upgrade_required') {
+        setShowUpgradeModal(true);
+        return;
       }
 
-      const result = await response.json();
-      const shareUrl = result.share_url || quote.share_url;
+      const shareUrl = outcome.result.share_url || quote.share_url;
 
       if (shareUrl && navigator.clipboard) {
         await navigator.clipboard.writeText(shareUrl);
@@ -581,7 +352,7 @@ export default function QuoteDetailPage() {
       setNotice({
         kind: 'error',
         message:
-          error instanceof Error ? error.message : 'Could not prepare quotes sharing.',
+          error instanceof Error ? error.message : 'Could not prepare the quote for sharing.',
       });
     } finally {
       setSending(false);
@@ -593,21 +364,15 @@ export default function QuoteDetailPage() {
     try {
       setSending(true);
       setNotice(null);
-      const response = await fetch(`${API_BASE}/quotes/${quote.id}/send`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ delivery_channel: 'whatsapp' }),
-      });
-      if (!response.ok) {
-        if (response.status === 402) {
-          setShowUpgradeModal(true);
-          return;
-        }
-        throw await readError(response, 'Could not prepare the quote for sharing.');
+
+      const outcome = await prepareQuoteWhatsApp(quote.id);
+
+      if (outcome.kind === 'upgrade_required') {
+        setShowUpgradeModal(true);
+        return;
       }
-      const result = await response.json();
-      if (result.whatsapp_share_url) window.open(result.whatsapp_share_url, '_blank');
+
+      if (outcome.result.whatsapp_share_url) window.open(outcome.result.whatsapp_share_url, '_blank');
       else await copyPublicLink();
       await loadQuote();
     } catch (error: unknown) {
@@ -623,7 +388,7 @@ export default function QuoteDetailPage() {
       await navigator.clipboard.writeText(
         `${window.location.origin}/q/${quote.share_token}`,
       );
-      setNotice({ kind: 'success', message: 'Client quotes link copied.' });
+      setNotice({ kind: 'success', message: 'Client quote link copied.' });
     } catch {
       setNotice({ kind: 'error', message: 'Could not copy the client link.' });
     }
@@ -722,9 +487,9 @@ export default function QuoteDetailPage() {
         </div>
       </div>
 
-        {notice && (
+        {notice?.kind === 'error' && (
             <Alert
-                variant={notice.kind === 'error' ? 'error' : 'success'}
+                variant="error"
                 dismissible
                 onDismiss={() => setNotice(null)}
             >

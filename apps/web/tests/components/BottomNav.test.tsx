@@ -5,7 +5,7 @@ import { BottomNav } from '@/components/mobile/BottomNav';
 import { CREATE_ITEMS } from '@/components/mobile/navItems';
 
 import { json, mockFetch } from '../helpers/fetch';
-import { navState, resetNavigation, router } from '../helpers/navigation';
+import { resetNavigation, router } from '../helpers/navigation';
 import { createTestQueryClient, renderWithProviders } from '../helpers/render';
 
 vi.mock('next/navigation', async () => (await import('../helpers/navigation')).navigationMock);
@@ -150,7 +150,10 @@ describe('BottomNav (phones)', () => {
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/login'));
 
     expect(fetchMock.calls.some((c) => c.method === 'POST' && c.url === '/api/auth/logout')).toBe(true);
-    expect(client.getQueryCache().getAll()).toHaveLength(0); // no invoices left in memory for the next person
-    expect(navState.pathname).toBeDefined();
+    // No invoices or other documents left in memory for the next person.
+    // (The mounted menu may ask for its own profile again; after sign-out the
+    // server answers that with a 401, so nothing personal comes back.)
+    const documents = client.getQueryCache().getAll().filter((query) => query.queryKey[0] === 'table');
+    expect(documents).toHaveLength(0);
   });
 });

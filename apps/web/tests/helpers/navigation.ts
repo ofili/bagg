@@ -7,7 +7,11 @@ import { vi } from 'vitest';
  *   ...
  *   navState.pathname = '/quotes';
  */
-export const navState = { pathname: '/dashboard', search: '' };
+export const navState: { pathname: string; search: string; params: Record<string, string> } = {
+  pathname: '/dashboard',
+  search: '',
+  params: {},
+};
 
 export const router = {
   push: vi.fn(),
@@ -21,11 +25,12 @@ export const navigationMock = {
   usePathname: () => navState.pathname,
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(navState.search),
-  useParams: () => ({}),
+  useParams: () => navState.params,
 };
 
 export function resetNavigation(pathname = '/dashboard') {
   navState.pathname = pathname;
   navState.search = '';
+  navState.params = {};
   Object.values(router).forEach((fn) => fn.mockClear());
 }

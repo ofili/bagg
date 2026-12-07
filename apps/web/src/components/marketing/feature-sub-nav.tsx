@@ -7,6 +7,7 @@ const featurePages = [
     { href: '/features/quotes', label: 'Quotes' },
     { href: '/features/payments', label: 'Payments' },
     { href: '/features/receipts', label: 'Receipts' },
+    { href: '/features/engagements', label: 'Engagements' },
 ] as const;
 
 type FeatureSubnavProps = {
