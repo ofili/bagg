@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
@@ -63,7 +63,10 @@ export function NewQuoteDesktop() {
   const clientsQuery = useClients<ClientItem>();
   const rememberClient = useRememberClient();
 
-  const clients = clientsQuery.data ?? [];
+  const clients = useMemo(
+    () => clientsQuery.data ?? [],
+    [clientsQuery.data],
+  );
   const clientsError =
     clientsQuery.error instanceof Error ? clientsQuery.error.message : null;
 
@@ -86,13 +89,18 @@ export function NewQuoteDesktop() {
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Preselect the first client once, and only while nothing is chosen: a
-  // background refetch must never replace a client the user picked.
+  // Preselect the first client once. Clearing the picker is a decision, and
+  // a background refetch must never replace a client the user picked.
+  const didPreselect = useRef(false);
+
   useEffect(() => {
-    if (selectedClientId || clients.length === 0) return;
+    if (didPreselect.current || selectedClientId || clients.length === 0) {
+      return;
+    }
 
     const firstClient = clients[0];
 
+    didPreselect.current = true;
     setSelectedClientId(firstClient.id);
     setCurrency(firstClient.preferred_currency || 'NGN');
   }, [clients, selectedClientId]);

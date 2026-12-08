@@ -188,6 +188,10 @@ export default function NewInvoicePage() {
               </Button>
             }
           >
+            {draft.clientsError && (
+              <Alert variant="error">{draft.clientsError}</Alert>
+            )}
+
             {draft.clients.length > 0 ? (
               <BaggSelect
                 label="Client"
@@ -200,7 +204,7 @@ export default function NewInvoicePage() {
                   label: `${client.name} (${client.preferred_currency})`,
                 }))}
               />
-            ) : (
+            ) : draft.clientsError ? null : (
               <div className="border-brut-thin border-ink bg-surface-sunken p-4">
                 <p className="text-body text-text-soft">
                   No clients yet.{' '}

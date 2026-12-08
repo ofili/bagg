@@ -9,6 +9,7 @@ import { useQuoteDraft } from '@/hooks/useQuoteDraft';
 import { formatMoney } from '@/lib/money';
 
 import { mockFetch } from '../helpers/fetch';
+import { QueryWrapper } from '../helpers/render';
 
 /*
  * fixtures/money-vectors.json is the shared source of truth for money
@@ -70,7 +71,7 @@ describe('shared money vectors', () => {
         { match: 'GET /api/clients', respond: () => [CLIENT(vector.currency)] },
         { match: 'GET /api/payments/profiles/validate', respond: () => ({ has_profile: true }) },
       ]);
-      const { result } = renderHook(() => useInvoiceDraft());
+      const { result } = renderHook(() => useInvoiceDraft(), { wrapper: QueryWrapper });
       await waitFor(() => expect(result.current.clientsLoaded).toBe(true));
 
       act(() => {
@@ -88,7 +89,7 @@ describe('shared money vectors', () => {
 
     it('gives the same quote totals as the server, including withholding tax and deposit', async () => {
       mockFetch([{ match: 'GET /api/clients', respond: () => [CLIENT(vector.currency)] }]);
-      const { result } = renderHook(() => useQuoteDraft());
+      const { result } = renderHook(() => useQuoteDraft(), { wrapper: QueryWrapper });
       await waitFor(() => expect(result.current.clientsLoaded).toBe(true));
 
       act(() => {

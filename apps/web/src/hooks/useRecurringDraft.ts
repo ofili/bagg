@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   lineTotalMinor,
@@ -51,7 +51,10 @@ export function useRecurringDraft() {
   const clientsQuery = useClients<RecurringClient>();
   const rememberClient = useRememberClient();
 
-  const clients = clientsQuery.data ?? [];
+  const clients = useMemo(
+    () => clientsQuery.data ?? [],
+    [clientsQuery.data],
+  );
   const clientsLoaded = clientsQuery.isFetched;
   const clientsError =
     clientsQuery.error instanceof Error ? clientsQuery.error.message : null;
@@ -90,12 +93,18 @@ export function useRecurringDraft() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   /*
-   * Preselect the client named in the URL, or the only client there is.
-   * Anything else waits for a deliberate choice, and a background refetch
-   * never replaces a client already picked.
+   * Preselect the client named in the URL, or the only client there is, once.
+   * Anything else waits for a deliberate choice, and clearing the picker is
+   * not undone by a background refetch.
    */
+  const didPreselect = useRef(Boolean(initialClientId));
+
   useEffect(() => {
-    if (selectedClientId || clients.length === 0) return;
+    if (didPreselect.current || clients.length === 0) return;
+
+    didPreselect.current = true;
+
+    if (selectedClientId) return;
 
     const matched = initialClientId
       ? clients.find((c) => c.id === initialClientId)

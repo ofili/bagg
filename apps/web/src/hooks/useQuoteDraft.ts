@@ -8,7 +8,7 @@
 * Assumption to check: POST /quotes returns the created quote with an `id`.
 */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -78,7 +78,10 @@ export function useQuoteDraft() {
     const rememberClient = useRememberClient();
     const queryClient = useQueryClient();
 
-    const clients = clientsQuery.data ?? [];
+    const clients = useMemo(
+        () => clientsQuery.data ?? [],
+        [clientsQuery.data],
+    );
     const clientsLoaded = clientsQuery.isFetched;
     const clientsError =
         clientsQuery.error instanceof Error
@@ -112,14 +115,20 @@ export function useQuoteDraft() {
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
     /*
-     * Preselect the first client once, and only while nothing is chosen.
-     * A background refetch must never replace a client the user picked.
+     * Preselect the first client once. Not "whenever nothing is chosen":
+     * clearing the picker is a decision, and a background refetch must never
+     * replace a client the user chose.
      */
+    const didPreselect = useRef(false);
+
     useEffect(() => {
-        if (selectedClientId || clients.length === 0) return;
+        if (didPreselect.current || selectedClientId || clients.length === 0) {
+            return;
+        }
 
         const firstClient = clients[0];
 
+        didPreselect.current = true;
         setSelectedClientId(firstClient.id);
         setCurrency(firstClient.preferred_currency || 'NGN');
     }, [clients, selectedClientId]);

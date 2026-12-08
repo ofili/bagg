@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { useQuoteDraft } from '@/hooks/useQuoteDraft';
 
 import { json, mockFetch, type FetchRoute } from '../helpers/fetch';
+import { QueryWrapper } from '../helpers/render';
 
 const CLIENT = { id: 'c1', name: 'Ada Ltd', email: 'ada@example.com', preferred_currency: 'USD', default_payment_terms_days: 14 };
 
@@ -17,7 +18,7 @@ const line = (over: Partial<{ description: string; quantity: number; unit_price:
 
 async function ready(extra: FetchRoute[] = []) {
   const fetchMock = mockFetch([...extra, { match: 'GET /api/clients', respond: () => [CLIENT] }]);
-  const hook = renderHook(() => useQuoteDraft());
+  const hook = renderHook(() => useQuoteDraft(), { wrapper: QueryWrapper });
   await waitFor(() => expect(hook.result.current.clientsLoaded).toBe(true));
   act(() => hook.result.current.handleClientChange('c1'));
   act(() => hook.result.current.setItems([line()]));
@@ -39,7 +40,7 @@ describe('useQuoteDraft: picking a client', () => {
 describe('useQuoteDraft: validation', () => {
   it('asks for a client first', async () => {
     mockFetch([{ match: 'GET /api/clients', respond: () => [CLIENT] }]);
-    const { result } = renderHook(() => useQuoteDraft());
+    const { result } = renderHook(() => useQuoteDraft(), { wrapper: QueryWrapper });
     await waitFor(() => expect(result.current.clientsLoaded).toBe(true));
     change(result, (d) => d.setSelectedClientId(''));
 
