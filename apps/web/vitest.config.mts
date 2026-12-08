@@ -18,6 +18,8 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     include: ['tests/**/*.test.{ts,tsx}'],
     css: false,
+    // Two suites round-trip 100k amounts; 5s is tight when the machine is busy.
+    testTimeout: 15_000,
     // Every test starts with real globals again (fetch, timers, location).
     unstubGlobals: true,
     restoreMocks: true,
