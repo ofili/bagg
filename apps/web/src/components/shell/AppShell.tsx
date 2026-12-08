@@ -153,7 +153,7 @@ export function AppShell({
 
       <div className="relative flex min-w-0 flex-1 flex-col">
         <HeaderBar businessName={businessName} />
-        <MobileHeader />
+        <MobileHeader businessName={businessName} />
 
         <BreadcrumbProvider>
           <main

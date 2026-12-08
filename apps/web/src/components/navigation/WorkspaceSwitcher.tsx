@@ -17,9 +17,17 @@ const API_BASE = '/api';
 
 interface WorkspaceSwitcherProps {
   businessName: string;
+  /**
+   * "plain" is the phone header: no border or background, so the bar keeps
+   * just its icons and the workspace name.
+   */
+  variant?: 'default' | 'plain';
 }
 
-export function WorkspaceSwitcher({ businessName }: WorkspaceSwitcherProps) {
+export function WorkspaceSwitcher({
+  businessName,
+  variant = 'default',
+}: WorkspaceSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showPlansModal, setShowPlansModal] = useState(false);
@@ -83,7 +91,10 @@ export function WorkspaceSwitcher({ businessName }: WorkspaceSwitcherProps) {
         : 'Free plan';
 
   return (
-    <div ref={containerRef} className="relative">
+    <div
+      ref={containerRef}
+      className={cn('relative', variant === 'plain' && 'min-w-0 flex-1')}
+    >
       <button
         type="button"
         aria-haspopup="menu"
@@ -94,9 +105,13 @@ export function WorkspaceSwitcher({ businessName }: WorkspaceSwitcherProps) {
           setShowUpgradeModal(false);
         }}
         className={cn(
-          'flex max-w-[240px] items-center gap-2 rounded-btn border-brut-thin border-ink bg-surface px-3 py-1.5 text-left transition-colors',
+          'flex items-center rounded-btn text-left transition-colors',
           'hover:bg-surface-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink',
-          open && 'bg-surface-tint shadow-brut-sm',
+          variant === 'plain'
+            ? 'min-h-11 min-w-0 max-w-full -ml-2 gap-1.5 px-2'
+            : 'max-w-[240px] gap-2 border-brut-thin border-ink bg-surface px-3 py-1.5',
+          open && 'bg-surface-tint',
+          open && variant === 'default' && 'shadow-brut-sm',
         )}
       >
         <Buildings
@@ -105,7 +120,7 @@ export function WorkspaceSwitcher({ businessName }: WorkspaceSwitcherProps) {
           className="h-4 w-4 shrink-0 text-ink"
         />
 
-        <span className="truncate text-body font-extrabold text-ink">
+        <span className="min-w-0 truncate text-body font-extrabold text-ink">
           {displayName}
         </span>
 

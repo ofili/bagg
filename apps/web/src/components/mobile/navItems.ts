@@ -60,6 +60,14 @@ export const CREATE_ITEMS = [
   { label: 'Add contact', href: '/clients/contacts/new', icon: AddressBook },
 ] as const;
 
+/**
+ * The "Create new" menu on desktop: documents and clients, but not contacts.
+ * Contacts belong to the Clients section, where their person is already known.
+ */
+export const CREATE_MENU_ITEMS = CREATE_ITEMS.filter(
+  (item) => item.href !== '/clients/contacts/new',
+);
+
 export function matchesPath(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),

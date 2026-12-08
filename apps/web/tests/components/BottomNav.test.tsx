@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BottomNav } from '@/components/mobile/BottomNav';
 import { CREATE_ITEMS } from '@/components/mobile/navItems';
+import { ThemeProvider } from '@/components/theme/theme-provider';
 
 import { json, mockFetch } from '../helpers/fetch';
 import { resetNavigation, router } from '../helpers/navigation';
@@ -27,12 +28,21 @@ function setup(pathname = '/dashboard', overdue: { overdue_count?: number }[] = 
 
 const tabBar = () => screen.getByRole('navigation', { name: 'Main navigation' });
 
+function renderNav(client?: ReturnType<typeof createTestQueryClient>) {
+  return renderWithProviders(
+    <ThemeProvider>
+      <BottomNav />
+    </ThemeProvider>,
+    client,
+  );
+}
+
 describe('BottomNav (phones)', () => {
   beforeEach(() => resetNavigation());
 
   it('has four slots and a create button: Home, Money, +, Clients, Me', () => {
     setup();
-    renderWithProviders(<BottomNav />);
+    renderNav();
 
     const items = within(tabBar()).getAllByRole('listitem');
     expect(items).toHaveLength(5);
@@ -46,7 +56,7 @@ describe('BottomNav (phones)', () => {
 
   it('does not crowd the bar with an Engagements tab (it lives under Me on phones)', () => {
     setup();
-    renderWithProviders(<BottomNav />);
+    renderNav();
 
     expect(within(tabBar()).queryByRole('link', { name: /Engagements/ })).not.toBeInTheDocument();
   });
@@ -55,7 +65,7 @@ describe('BottomNav (phones)', () => {
     'marks Money as the current page on %s',
     (path) => {
       setup(path);
-      renderWithProviders(<BottomNav />);
+      renderNav();
 
       expect(within(tabBar()).getByRole('link', { name: /Money/ })).toHaveAttribute('aria-current', 'page');
       expect(within(tabBar()).getByRole('link', { name: /Home/ })).not.toHaveAttribute('aria-current');
@@ -64,12 +74,12 @@ describe('BottomNav (phones)', () => {
 
   it('marks Clients on /clients and Home on /dashboard', () => {
     setup('/clients');
-    const { unmount } = renderWithProviders(<BottomNav />);
+    const { unmount } = renderNav();
     expect(within(tabBar()).getByRole('link', { name: /Clients/ })).toHaveAttribute('aria-current', 'page');
     unmount();
 
     setup('/dashboard');
-    renderWithProviders(<BottomNav />);
+    renderNav();
     expect(within(tabBar()).getByRole('link', { name: /Home/ })).toHaveAttribute('aria-current', 'page');
   });
 
@@ -77,7 +87,7 @@ describe('BottomNav (phones)', () => {
     'steps aside on the full-screen page %s',
     (path) => {
       setup(path);
-      renderWithProviders(<BottomNav />);
+      renderNav();
 
       expect(screen.queryByRole('navigation', { name: 'Main navigation' })).not.toBeInTheDocument();
     },
@@ -85,7 +95,7 @@ describe('BottomNav (phones)', () => {
 
   it('badges Money with the overdue count, adding up every currency', async () => {
     setup('/dashboard', [{ overdue_count: 2 }, { overdue_count: 1 }, {}]);
-    renderWithProviders(<BottomNav />);
+    renderNav();
 
     const money = within(tabBar()).getByRole('link', { name: /Money/ });
     await waitFor(() => expect(money).toHaveTextContent('3 overdue'));
@@ -93,7 +103,7 @@ describe('BottomNav (phones)', () => {
 
   it('shows 9+ rather than a wide number, but still announces the true count', async () => {
     setup('/dashboard', [{ overdue_count: 14 }]);
-    renderWithProviders(<BottomNav />);
+    renderNav();
 
     const money = within(tabBar()).getByRole('link', { name: /Money/ });
     await waitFor(() => expect(money).toHaveTextContent('14 overdue'));
@@ -106,7 +116,7 @@ describe('BottomNav (phones)', () => {
       { match: 'GET /api/invoices/metrics', respond: () => json({}, 500) },
       { match: 'GET /api/auth/me', respond: () => ME },
     ]);
-    renderWithProviders(<BottomNav />);
+    renderNav();
 
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(within(tabBar()).getByRole('link', { name: /Money/ })).not.toHaveTextContent('overdue');
@@ -114,7 +124,7 @@ describe('BottomNav (phones)', () => {
 
   it('lists every create action in the + sheet', async () => {
     setup();
-    renderWithProviders(<BottomNav />);
+    renderNav();
 
     fireEvent.click(within(tabBar()).getByRole('button', { name: 'Create' }));
 
@@ -126,7 +136,7 @@ describe('BottomNav (phones)', () => {
 
   it('opens the account sheet with Engagements first, then the account links', async () => {
     setup();
-    renderWithProviders(<BottomNav />);
+    renderNav();
 
     fireEvent.click(within(tabBar()).getByRole('button', { name: /Me/ }));
 
@@ -138,12 +148,34 @@ describe('BottomNav (phones)', () => {
     await waitFor(() => expect(within(sheet).getByText('ada@example.com')).toBeInTheDocument());
   });
 
+  it('changes the appearance from the account sheet', async () => {
+    setup();
+    renderNav();
+
+    fireEvent.click(within(tabBar()).getByRole('button', { name: /Me/ }));
+
+    const sheet = await screen.findByRole('dialog');
+    const appearance = within(sheet).getByRole('radiogroup', { name: 'Appearance' });
+
+    expect(within(appearance).getByRole('radio', { name: 'System' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+
+    fireEvent.click(within(appearance).getByRole('radio', { name: 'Dark' }));
+
+    expect(within(appearance).getByRole('radio', { name: 'Dark' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
   it('logs out, forgets cached data and returns to /login', async () => {
     const fetchMock = setup();
     const client = createTestQueryClient();
     client.setQueryData(['table', '/invoices', 'page=1'], { items: [{ id: 'secret' }] });
 
-    renderWithProviders(<BottomNav />, client);
+    renderNav(client);
     fireEvent.click(within(tabBar()).getByRole('button', { name: /Me/ }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Log out' }));
 

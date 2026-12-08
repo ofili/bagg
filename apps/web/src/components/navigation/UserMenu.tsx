@@ -5,12 +5,6 @@ import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetTrigger,
-} from '@/components/ui/sheet';
 import { HeaderAction } from '@/components/navigation/HeaderAction';
 import { useMe, type Me } from '@/hooks/useMe';
 import { cn } from '@/lib/cn';
@@ -254,49 +248,24 @@ export function UserMenu() {
   );
 
   return (
-    <>
-      {/* Mobile account menu */}
-      <div className="sm:hidden">
-        <Sheet>
-          <SheetTrigger asChild>
-            <HeaderAction aria-label="Account menu">
-              {avatar}
-            </HeaderAction>
-          </SheetTrigger>
-
-          <SheetContent title="Account">
-            <SheetClose asChild>
-              <div>
-                <MenuBody me={me} />
-              </div>
-            </SheetClose>
-          </SheetContent>
-        </Sheet>
-      </div>
-
-      {/* Desktop account menu */}
-      <div
-        ref={wrap}
-        className="relative hidden sm:block"
+    <div ref={wrap} className="relative">
+      <HeaderAction
+        aria-label="Account menu"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
       >
-        <HeaderAction
-          aria-label="Account menu"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((current) => !current)}
-        >
-          {avatar}
-        </HeaderAction>
+        {avatar}
+      </HeaderAction>
 
-        {open && (
-          <div className="absolute right-0 top-full z-50 mt-2 w-72  border-brut border-ink bg-surface p-2 shadow-brut-sm">
-            <MenuBody
-              me={me}
-              onNavigate={() => setOpen(false)}
-            />
-          </div>
-        )}
-      </div>
-    </>
+      {open && (
+        <div className="absolute right-0 top-full z-50 mt-2 w-72  border-brut border-ink bg-surface p-2 shadow-brut-sm">
+          <MenuBody
+            me={me}
+            onNavigate={() => setOpen(false)}
+          />
+        </div>
+      )}
+    </div>
   );
 }

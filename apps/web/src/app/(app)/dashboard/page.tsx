@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { Plus } from "@phosphor-icons/react";
 
 import { BagCharacter } from "@/components/brand";
 import {
@@ -18,10 +16,9 @@ import {
   ErrorState,
   PageContainer,
   PageHeader,
-  buttonStyles,
 } from "@/components/ui";
+import { CreateMenu } from "@/components/navigation/CreateMenu";
 import { useMeQuery } from "@/hooks/useMe";
-import { cn } from "@/lib/cn";
 
 const API_BASE = "/api";
 
@@ -227,15 +224,17 @@ export default function DashboardPage() {
   }, []);
 
   // In teaching mode, the expanded setup guide already contains a prominent
-  // create-invoice action. If it is minimised or dismissed, expose that action
-  // in the page header on mobile as well as desktop.
+  // create action. If it is minimised or dismissed, expose the header action on
+  // larger screens; phones already have the bottom bar's "+".
   const showHeaderCreateAction =
     !isTeachingMode || !setupPreferenceReady || setupVisibility !== "expanded";
 
   return (
     <PageContainer width="list">
+      {/* The eyebrow is gone, so hold the title down by the line height it
+          used to occupy; otherwise the whole header jumps up. */}
       <PageHeader
-        eyebrow="Your workspace"
+        className="pt-4"
         title={profile.name ? `Hi, ${profile.name}` : "Hi there"}
         description="A clear view of what you’re owed, what needs attention, and what’s happening across your invoices."
         actions={
@@ -251,16 +250,9 @@ export default function DashboardPage() {
             )}
 
             {showHeaderCreateAction && (
-              <Link
-                href="/invoices/new"
-                className={cn(
-                  buttonStyles({ variant: "accent" }),
-                  "w-full sm:w-auto",
-                )}
-              >
-                <Plus aria-hidden weight="bold" className="h-4 w-4" />
-                Create invoice
-              </Link>
+              <div className="hidden sm:block">
+                <CreateMenu align="end" />
+              </div>
             )}
           </>
         }

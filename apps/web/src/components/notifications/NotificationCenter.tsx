@@ -75,7 +75,7 @@ function getNotificationIcon(type: string) {
   }
 }
 
-export function NotificationCenter() {
+export function NotificationCenter({ bare = false }: { bare?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -210,6 +210,7 @@ export function NotificationCenter() {
     >
       <HeaderAction
         className="relative"
+        variant={bare ? 'ghost' : 'button'}
         onClick={() => setOpen((prev) => !prev)}
         aria-label={`Notifications (${unreadCount} unread)`}
         aria-haspopup="dialog"

@@ -1,6 +1,3 @@
-import Link from 'next/link';
-
-import { Wordmark } from '@/components/brand';
 import { ClientOnly } from '@/components/mobile/ClientOnly';
 import { UserMenu } from '@/components/navigation/UserMenu';
 import { SearchButton } from '@/components/search/CommandPalette';
@@ -36,24 +33,26 @@ export function HeaderBar({
   );
 }
 
-export function MobileHeader() {
+export function MobileHeader({
+  businessName,
+}: {
+  businessName: string;
+}) {
   return (
     <header
       className={cn(
-        'flex h-14 shrink-0 items-center justify-between',
+        'flex h-14 shrink-0 items-center justify-between gap-2',
         'border-b-brut border-ink bg-surface px-4 sm:hidden',
       )}
     >
-      <Link href="/dashboard" aria-label="Bagg home">
-        <Wordmark />
-      </Link>
+      <ClientOnly>
+        <WorkspaceSwitcher businessName={businessName} variant="plain" />
+      </ClientOnly>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1">
         <ClientOnly>
-          <SearchButton />
-          <ThemeSwitcher />
-          <NotificationCenter />
-          <UserMenu />
+          <SearchButton bare />
+          <NotificationCenter bare />
         </ClientOnly>
       </div>
     </header>

@@ -150,10 +150,13 @@ export function CommandPaletteProvider({ children }: { children: ReactNode }) {
 export function SearchButton({
   variant = 'icon',
   collapsed = false,
+  bare = false,
   className,
 }: {
   variant?: 'icon' | 'field';
   collapsed?: boolean;
+  /** Icon only, with no border or shadow: for the phone top bar. */
+  bare?: boolean;
   className?: string;
 }) {
   const { open } = useCommandPalette();
@@ -173,9 +176,14 @@ export function SearchButton({
         title={collapsed ? `Search (${shortcut})` : undefined}
         className={cn(
           'flex h-11 w-11 shrink-0 items-center justify-center rounded-btn',
-          'border-brut-thin border-ink bg-surface text-ink shadow-brut-sm',
-          'active:translate-x-[2px] active:translate-y-[2px] active:shadow-none',
-          'hover:bg-surface-tint',
+          'text-ink',
+          bare
+            ? 'border border-transparent bg-transparent hover:bg-surface-tint'
+            : [
+                'border-brut-thin border-ink bg-surface shadow-brut-sm',
+                'hover:bg-surface-tint',
+                'active:translate-x-[2px] active:translate-y-[2px] active:shadow-none',
+              ],
           className,
         )}
       >

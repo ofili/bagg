@@ -8,8 +8,9 @@
  *   /recurring-invoices. Those four share the DocTabs switcher at the top of
  *   each list page.
  * - "+" opens a bottom sheet to create an invoice, quote, client and more.
- * - "Me" opens the account sheet: Engagements, profile, workspace settings, plan, log out.
- *   Engagements lives here on phones, and in the sidebar on larger screens.
+ * - "Me" opens the account sheet: Engagements, profile, workspace settings,
+ *   appearance, plan, log out. Engagements lives here on phones, and in the
+ *   sidebar on larger screens.
  * - The overdue badge reads /api/invoices/metrics and adds up the counts of
  *   every currency. It is a count, not a sum of money.
  *
@@ -23,6 +24,7 @@ import { House, Plus, Receipt, User, Users } from '@phosphor-icons/react';
 import { shouldShowBottomNav } from './bottom-nav-routes';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { MenuBody, useMe } from '@/components/navigation/UserMenu';
+import { ThemePreferenceInline } from '@/components/theme/theme-preference';
 import { CREATE_ITEMS, MONEY_TABS, matchesPath } from './navItems';
 import { cn } from '@/lib/cn';
 
@@ -181,8 +183,12 @@ export function BottomNav({ className = '' }: { className?: string }) {
 
             <Sheet open={meOpen} onOpenChange={setMeOpen}>
                 <SheetContent title="Account">
-                    <div className="p-4 pb-8">
+                    <div className="min-h-0 overflow-y-auto p-4 pb-8">
                         <MenuBody me={me} includeEngagements onNavigate={() => setMeOpen(false)} />
+
+                        <div className="my-1 border-t-2 border-ink" />
+
+                        <ThemePreferenceInline />
                     </div>
                 </SheetContent>
             </Sheet>

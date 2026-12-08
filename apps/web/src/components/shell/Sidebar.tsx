@@ -5,12 +5,11 @@ import {
   CaretLeftIcon,
   CaretRightIcon,
   GearIcon,
-  PlusIcon,
 } from '@phosphor-icons/react/ssr';
 
 import { BagMark, Wordmark } from '@/components/brand';
-import { buttonStyles } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { CreateMenu } from '@/components/navigation/CreateMenu';
 import { SearchButton } from '@/components/search/CommandPalette';
 import { SidebarNavigation } from './SidebarNavigation';
 
@@ -113,19 +112,7 @@ export function Sidebar({
       </div>
 
       <div className="p-3 lg:p-4">
-        <Link
-          href="/invoices/new"
-          aria-label="New invoice"
-          title={collapsed ? 'New invoice' : undefined}
-          className={cn(
-            buttonStyles({ variant: 'accent', fullWidth: true }),
-            collapsed && 'gap-0 px-0',
-          )}
-        >
-          <PlusIcon aria-hidden weight="bold" className="h-4 w-4 shrink-0" />
-
-          {!collapsed && <span>New invoice</span>}
-        </Link>
+        <CreateMenu collapsed={collapsed} fullWidth />
 
         <div className={cn('mt-2', collapsed && 'flex justify-center')}>
           <SearchButton variant="field" collapsed={collapsed} />
