@@ -6,7 +6,6 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   ArrowCounterClockwiseIcon,
-  ArrowLeftIcon,
   ArrowSquareOutIcon,
   ArrowUUpLeftIcon,
   BellIcon,
@@ -74,6 +73,7 @@ import {
   validateRecordPayment,
   type PaymentClaim,
 } from '@/lib/invoice-detail';
+import { BackLink } from '@/components/navigation/BackLink';
 
 export default function InvoiceDetailPage() {
   const params = useParams();
@@ -622,13 +622,7 @@ export default function InvoiceDetailPage() {
       {/* Compact invoice header */}
       <header className="flex flex-col gap-4 border-b border-line-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-3">
-          <Link
-            href="/invoices"
-            className="inline-flex min-h-10 items-center gap-2 text-body font-semibold text-text-soft transition-colors hover:text-text"
-          >
-            <ArrowLeftIcon aria-hidden className="h-4 w-4" />
-            All invoices
-          </Link>
+          <BackLink href="/invoices" label="Invoices" />
 
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="break-words text-title-l font-extrabold tracking-tight text-ink">

@@ -2,9 +2,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import {
-  ArrowLeft,
   Check,
   CircleAlert,
   ExternalLink,
@@ -54,6 +52,7 @@ import {
   type PaymentProfile,
   type ProfileForm,
 } from '@/lib/payment-profile';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
@@ -603,13 +602,7 @@ export default function PaymentSettingsPage() {
   return (
     <PageContainer width="wide">
       <div className="space-y-5">
-        <Link
-          href="/settings"
-          className="inline-flex min-h-11 items-center gap-2 text-caption font-bold text-text-soft transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Back to settings
-        </Link>
+        <BackLink href="/settings" label="Settings" />
 
         <PageHeader
           eyebrow="Workspace settings"

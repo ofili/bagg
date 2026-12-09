@@ -30,6 +30,7 @@ import { Money } from '@/components/money/Money';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
 import { formatDate } from '@/lib/date';
 import { cn } from '@/lib/cn';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
@@ -233,16 +234,7 @@ export default function ReceiptDetailPage() {
         description={`Issued payment receipt · ${formatDate(receipt.payment_date)}`}
         actions={
           <>
-            <Link
-              href="/receipts"
-              className={buttonStyles({
-                variant: 'outline',
-                zone: 'calm',
-              })}
-            >
-              <ArrowLeft aria-hidden className="h-4 w-4" />
-              All receipts
-            </Link>
+            <BackLink href="/receipts" label="Receipts" />
 
             <DocumentPdfAction
               documentType="receipt"

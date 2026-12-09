@@ -8,8 +8,6 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/Toast';
-import Link from 'next/link';
-import { ArrowLeftIcon } from '@phosphor-icons/react';
 import { InvoiceDocument, LineItemsEditor } from '@/components/invoice';
 import { MoneyField } from '@/components/ui/MoneyField';
 import { NewInvoiceFlow } from '@/components/mobile/NewInvoiceFlow';
@@ -28,12 +26,12 @@ import {
   PageHeader,
   SummaryRail,
   TextArea,
-  buttonStyles,
 } from '@/components/ui';
 import { InlineClientModal } from '@/components/clients/InlineClientModal';
 import { PaymentSetupPrompt } from '@/components/payments/PaymentSetupPrompt';
 import { SUPPORTED_CURRENCIES, useInvoiceDraft } from '@/hooks/useInvoiceDraft';
 import { cleanAmount } from '@/lib/amount';
+import { BackLink } from '@/components/navigation/BackLink';
 
 export default function NewInvoicePage() {
   const router = useRouter();
@@ -63,11 +61,8 @@ export default function NewInvoicePage() {
       </div>
 
       <PageContainer width="form" className="hidden sm:block pb-24 sm:pb-16">
-        <div className="space-y-4">
-          <Link href="/invoices" className={buttonStyles({ variant: 'outline' })}>
-            <ArrowLeftIcon aria-hidden className="h-4 w-4" />
-            Back to invoices
-          </Link>
+        <div className="space-y-1">
+          <BackLink href="/invoices" label="Invoices" />
           <PageHeader
             title="New invoice"
             description="Create and send an invoice to your client."

@@ -3,7 +3,7 @@
 import { use, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Check, CircleNotch, Trash } from '@phosphor-icons/react';
+import { Check, CircleNotch, Trash } from '@phosphor-icons/react';
 
 import {
   Alert,
@@ -23,6 +23,7 @@ import {
   buttonStyles,
 } from '@/components/ui';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
@@ -250,14 +251,8 @@ export default function EditContactPage({ params }: PageProps) {
 
   return (
     <PageContainer width="form">
-      <div className="space-y-4">
-        <Link
-          href="/clients/contacts"
-          className={buttonStyles({ variant: 'outline', zone: 'calm' })}
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Back to contacts
-        </Link>
+      <div className="space-y-1">
+        <BackLink href="/clients/contacts" label="Contacts" />
 
         <PageHeader
           title={contact?.name ? `Edit ${contact.name}` : 'Edit contact'}

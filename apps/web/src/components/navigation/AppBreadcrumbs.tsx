@@ -184,20 +184,31 @@ function buildBreadcrumbs(
   return items;
 }
 
+/*
+ * A trail is only worth its space when the hierarchy is deep. Most pages are
+ * two levels (a list and a record): the sidebar already shows where you are
+ * and every such page has a BackLink to its parent, so "Home > Invoices >
+ * INV-0042" would repeat both. The trail appears from three levels down, such
+ * as Clients > Contacts > Edit contact, where it adds orientation the back link
+ * cannot. Home counts as the first item.
+ */
+const MIN_ITEMS_FOR_TRAIL = 4;
+
 export function AppBreadcrumbs() {
   const pathname = usePathname();
   const { currentLabel } = useCurrentBreadcrumb();
 
   const items = buildBreadcrumbs(pathname, currentLabel);
 
-  if (items.length === 0) {
+  if (items.length < MIN_ITEMS_FOR_TRAIL) {
     return null;
   }
 
   return (
     <nav
       aria-label="Breadcrumb"
-      className="px-4 pt-4 sm:px-8 sm:pt-5"
+      // Phones get the BackLink instead: a wrapping trail costs two lines of a small screen.
+      className="hidden px-4 pt-4 sm:block sm:px-8 sm:pt-5"
     >
       <ol className="flex min-w-0 flex-wrap items-center gap-1.5 text-caption text-text-muted">
         {items.map((item, index) => {

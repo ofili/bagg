@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft,
   Buildings,
   ChatCircle,
   Envelope,
@@ -24,6 +23,7 @@ import {
   SearchInput,
 } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = (
   '/api'
@@ -304,14 +304,8 @@ export default function ContactsPage() {
 
   return (
     <PageContainer width="list">
-      <div className="space-y-4">
-        <Link
-          href="/clients"
-          className={buttonStyles({ variant: 'outline' })}
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Back to clients
-        </Link>
+      <div className="space-y-1">
+        <BackLink href="/clients" label="Clients" />
 
         <PageHeader
           eyebrow="Directory"

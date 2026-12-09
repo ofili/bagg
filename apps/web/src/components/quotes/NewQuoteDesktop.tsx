@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/Toast';
-import { ArrowLeft } from '@phosphor-icons/react';
 import {
   LineItemsEditor,
   lineTotalMinor,
@@ -35,6 +34,7 @@ import { InlineClientModal, type InlineCreatedClient } from '@/components/client
 import { cleanAmount, percentOfMinor, toMinor } from '@/lib/amount';
 import { TABLE_QUERY_KEY } from '@/lib/query';
 import { useClients, useRememberClient } from '@/hooks/useClients';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
@@ -216,11 +216,8 @@ export function NewQuoteDesktop() {
 
   return (
     <PageContainer width="form" className="pb-24 sm:pb-16">
-      <div className="space-y-4">
-        <Link href="/quotes" className={buttonStyles({ variant: 'outline' })}>
-          <ArrowLeft aria-hidden className="h-4 w-4" />
-          Back to quotes
-        </Link>
+      <div className="space-y-1">
+        <BackLink href="/quotes" label="Quotes" />
         <PageHeader
           title="New quote"
           description="An estimate with an expiry date. Convert it to an invoice once it is accepted."

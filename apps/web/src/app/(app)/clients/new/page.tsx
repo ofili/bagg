@@ -2,9 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import {
-  ArrowLeft,
   Buildings,
   CircleNotch,
   FloppyDisk,
@@ -26,8 +24,8 @@ import {
   StickyFormActions,
   TextArea,
   TextField,
-  buttonStyles,
 } from '@/components/ui';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = (
   '/api'
@@ -180,18 +178,10 @@ export default function NewClientPage() {
 
   return (
     <PageContainer width="form">
+      <BackLink href="/clients" label="Clients" className="mb-1" />
       <PageHeader
         title="Add client"
         description="Save client details once to reuse them on future invoices."
-        actions={
-          <Link
-            href="/clients"
-            className={buttonStyles({ variant: 'outline', zone: 'calm' })}
-          >
-            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-            Back to clients
-          </Link>
-        }
       />
 
       <form onSubmit={handleSubmit} className="space-y-5">

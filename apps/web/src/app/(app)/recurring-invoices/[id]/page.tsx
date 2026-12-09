@@ -35,6 +35,7 @@ import {
   upcomingRunDates,
 } from '@/lib/recurring-schedule';
 import { RecurringSchedule } from '../page';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
@@ -553,13 +554,7 @@ export default function RecurringScheduleDetailPage({
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 pb-32 sm:p-6 sm:pb-6 lg:p-8">
       <div className="space-y-3">
-        <Link
-          href="/recurring-invoices"
-          className={buttonStyles({ variant: 'ghost', zone: 'calm' })}
-        >
-          <ArrowLeft aria-hidden className="h-4 w-4" />
-          Recurring invoices
-        </Link>
+        <BackLink href="/recurring-invoices" label="Recurring invoices" />
 
         <PageHeader
           eyebrow="Recurring invoice"

@@ -68,6 +68,7 @@ import { DocumentPdfAction } from '@/components/documents/DocumentPdfAction';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
 import { formatDate } from '@/lib/date';
 import { listEngagements, type Engagement } from '@/lib/expenses-api';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
@@ -434,10 +435,7 @@ export default function QuoteDetailPage() {
   return (
       <main className="w-full space-y-6 p-4 pb-32 sm:p-6 sm:pb-6 lg:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/quotes" className={buttonStyles({ variant: 'outline' })}>
-          <ArrowLeft aria-hidden className="h-4 w-4" />
-          All quotes
-        </Link>
+        <BackLink href="/quotes" label="Quotes" />
         <div className="hidden flex-wrap gap-2 sm:flex">
           {editable && !editing && (
             <Button variant="outline" zone="calm" onClick={() => setEditing(true)}>

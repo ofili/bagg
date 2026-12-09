@@ -46,6 +46,7 @@ import {
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
 import { formatDate } from '@/lib/date';
 import { cn } from '@/lib/cn';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
@@ -437,13 +438,7 @@ return (
       eyebrow={client.client_type === 'BUSINESS' ? 'Company' : 'Individual'}
       actions={
         <div className="flex flex-wrap gap-2">
-          <Link
-            href="/clients"
-            className={buttonStyles({ variant: 'outline' })}
-          >
-            <ArrowLeft aria-hidden className="h-4 w-4" />
-            All clients
-          </Link>
+          <BackLink href="/clients" label="Clients" />
 
           <div ref={createDropdownRef} className="relative inline-block text-left">
             <button

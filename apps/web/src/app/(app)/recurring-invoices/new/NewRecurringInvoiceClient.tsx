@@ -8,7 +8,6 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft } from '@phosphor-icons/react';
 import { LineItemsEditor } from '@/components/invoice';
 import { NewRecurringFlow } from '@/components/mobile/NewRecurringFlow';
 import { InlineClientModal } from '@/components/clients/InlineClientModal';
@@ -37,6 +36,7 @@ import {
   SUPPORTED_CURRENCIES,
 } from '@/hooks/useRecurringDraft';
 import { cleanAmount } from '@/lib/amount';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const CADENCE_UNIT: Record<string, string> = {
   daily: 'day',
@@ -92,11 +92,8 @@ export default function NewRecurringInvoiceClient() {
 
       {/* Tablet & Desktop: Single-page form */}
       <PageContainer width="form" className="hidden sm:block pb-24 sm:pb-16">
-        <div className="space-y-4">
-          <Link href="/recurring-invoices" className={buttonStyles({ variant: 'outline' })}>
-            <ArrowLeft aria-hidden className="h-4 w-4" />
-            All recurring
-          </Link>
+        <div className="space-y-1">
+          <BackLink href="/recurring-invoices" label="Recurring invoices" />
           <PageHeader
             title="New recurring schedule"
             description="Set up an automated schedule for repeat invoicing."

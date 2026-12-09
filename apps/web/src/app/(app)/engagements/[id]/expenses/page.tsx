@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useState, useCallback, type FormEvent } from 'react';
-import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  ArrowLeft,
   ArrowsClockwise,
   Camera,
   Plus,
@@ -41,6 +39,7 @@ import {
   type Engagement,
   type Expense,
 } from '@/lib/expenses-api';
+import { BackLink } from '@/components/navigation/BackLink';
 
 export default function EngagementExpensesPage() {
   const params = useParams<{ id: string }>();
@@ -342,13 +341,7 @@ export default function EngagementExpensesPage() {
   return (
     <PageContainer>
       <div className="mb-4">
-        <Link
-          href={`/engagements/${engagement.id}`}
-          className="inline-flex items-center gap-1 text-caption font-bold text-text-muted hover:text-text"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to {engagement.title}
-        </Link>
+        <BackLink href={`/engagements/${engagement.id}`} label={engagement.title} />
       </div>
 
       <PageHeader

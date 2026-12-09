@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Check, CircleNotch } from '@phosphor-icons/react';
+import { Check, CircleNotch } from '@phosphor-icons/react';
 
 import {
   Alert,
@@ -23,6 +23,7 @@ import {
   TextField,
   buttonStyles,
 } from '@/components/ui';
+import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
@@ -186,14 +187,8 @@ export default function NewContactPage() {
 
   return (
     <PageContainer width="form">
-      <div className="space-y-4">
-        <Link
-          href="/clients/contacts"
-          className={buttonStyles({ variant: 'outline', zone: 'calm', fullWidth: false })}
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Back to contacts
-        </Link>
+      <div className="space-y-1">
+        <BackLink href="/clients/contacts" label="Contacts" />
 
         <PageHeader
           title="Add contact"
