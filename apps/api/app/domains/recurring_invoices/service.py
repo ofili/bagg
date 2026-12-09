@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dates import business_today
-from app.core.errors import BadRequestException, NotFoundException
+from app.core.errors import BadRequestException, BaggException, NotFoundException
 from app.core.money import calculate_invoice_totals
 from app.domains.clients.models import Client
 from app.domains.entitlements.service import get_workspace_entitlements
@@ -28,12 +28,27 @@ from app.domains.recurring_invoices.models import (
 )
 from app.domains.recurring_invoices.repository import RecurringInvoiceRepository
 from app.domains.recurring_invoices.schemas import (
+    AttentionItem,
+    AttentionResponse,
     RecurringScheduleCreate,
+    RecurringScheduleResponse,
     RecurringScheduleUpdate,
+    ResumePreviewInvoice,
+    ResumePreviewResponse,
 )
 from app.domains.workspaces.models import Workspace
 
 logger = logging.getLogger(__name__)
+
+PAUSE_REASON_USER = "user"
+PAUSE_REASON_PREVIOUS_INVOICE_OVERDUE = "previous_invoice_overdue"
+PAUSE_REASON_CLIENT_MISSING = "client_missing"
+
+RUN_ERROR_GENERATION_FAILED = "generation_failed"
+RUN_ERROR_AUTO_ISSUE_FAILED = "auto_issue_failed"
+
+# A failure that keeps repeating is written to the schedule at most this often.
+_RUN_ERROR_REWRITE_AFTER = timedelta(hours=1)
 
 
 def validate_timezone(value: str) -> str:
@@ -419,6 +434,7 @@ async def pause_schedule(
     schedule.status = "paused"
     schedule.paused_at = datetime.now(UTC)
     schedule.pause_started_on = business_today(workspace.timezone)
+    schedule.pause_reason = PAUSE_REASON_USER
 
     await db.commit()
     await db.refresh(schedule)
@@ -454,6 +470,7 @@ async def resume_schedule(
 
     schedule.paused_at = None
     schedule.pause_started_on = None
+    schedule.pause_reason = None
     schedule.resume_policy = "skip_missed"
 
     if is_schedule_ended(
@@ -474,6 +491,153 @@ async def resume_schedule(
     return schedule
 
 
+async def preview_resume(
+    db: AsyncSession,
+    workspace: Workspace,
+    schedule_id: str,
+) -> ResumePreviewResponse:
+    """
+    Say what resuming would do, using the same rules resume_schedule and the
+    worker apply, without changing anything.
+    """
+    schedule = await get_schedule(db, workspace, schedule_id)
+    if schedule.status != "paused":
+        raise BadRequestException("Only paused schedules can be resumed.")
+
+    today = business_today(workspace.timezone)
+
+    next_run = schedule.next_run_date
+    skipped: list[date] = []
+    while next_run < today:
+        skipped.append(next_run)
+        next_run = next_occurrence(
+            next_run,
+            schedule.frequency,
+            schedule.interval,
+            anchor_day=schedule.anchor_day,
+            anchor_month=schedule.anchor_month,
+        )
+
+    ends_on_resume = is_schedule_ended(
+        end_rule=schedule.end_rule,
+        generated_count=schedule.generated_count,
+        end_after_count=schedule.end_after_count,
+        end_date=schedule.end_date,
+        next_run_date=next_run,
+    )
+
+    previous_invoice = None
+    will_pause_again = False
+    if not ends_on_resume and await _should_pause_for_overdue(db, schedule, today):
+        previous = await _previous_invoice(db, schedule)
+        will_pause_again = True
+        previous_invoice = ResumePreviewInvoice(
+            invoice_id=previous.id,
+            invoice_number=previous.invoice_number,
+            due_date=previous.due_date,
+            days_overdue=(today - previous.due_date).days,
+        )
+
+    client = await RecurringInvoiceRepository(db).get_client(
+        schedule.client_id, workspace.id
+    )
+
+    return ResumePreviewResponse(
+        next_run_date=next_run,
+        skipped_count=len(skipped),
+        skipped_dates=skipped[:3],
+        ends_on_resume=ends_on_resume,
+        will_pause_again=will_pause_again,
+        previous_invoice=previous_invoice,
+        client_missing=client is None,
+    )
+
+
+async def get_attention(
+    db: AsyncSession,
+    workspace: Workspace,
+    schedule_id: str,
+) -> AttentionResponse:
+    """
+    What is stopping this schedule from doing its job, worked out on the server
+    in the workspace's time zone. Empty when nothing needs the person.
+    """
+    schedule = await get_schedule(db, workspace, schedule_id)
+    today = business_today(workspace.timezone)
+    zone = ZoneInfo(workspace.timezone)
+    items: list[AttentionItem] = []
+
+    def local_date(moment: datetime) -> date:
+        return moment.astimezone(zone).date()
+
+    if schedule.status == "active":
+        generation_date = _generation_date(schedule)
+        ended = is_schedule_ended(
+            end_rule=schedule.end_rule,
+            generated_count=schedule.generated_count,
+            end_after_count=schedule.end_after_count,
+            end_date=schedule.end_date,
+            next_run_date=schedule.next_run_date,
+        )
+
+        # One cause at a time: the earlier ones explain the later ones.
+        if not await _has_paid_entitlement(db, workspace):
+            items.append(
+                AttentionItem(
+                    kind="plan_blocked",
+                    since=generation_date if generation_date < today else None,
+                    expected_date=schedule.next_run_date,
+                )
+            )
+        elif (
+            schedule.last_run_error_code == RUN_ERROR_GENERATION_FAILED
+            and schedule.last_run_error_at is not None
+        ):
+            items.append(
+                AttentionItem(
+                    kind="generation_failed",
+                    since=local_date(schedule.last_run_error_at),
+                    expected_date=schedule.next_run_date,
+                )
+            )
+        elif generation_date < today and not ended:
+            items.append(
+                AttentionItem(
+                    kind="generation_late",
+                    since=generation_date,
+                    expected_date=schedule.next_run_date,
+                    days_late=(today - generation_date).days,
+                )
+            )
+
+    # Only while the invoice that could not be issued is still a draft; once
+    # the person issues it themselves the problem is over.
+    if (
+        schedule.last_run_error_code == RUN_ERROR_AUTO_ISSUE_FAILED
+        and schedule.last_run_error_invoice_id
+    ):
+        invoice = await db.get(Invoice, schedule.last_run_error_invoice_id)
+        if (
+            invoice is not None
+            and invoice.workspace_id == workspace.id
+            and invoice.status == "draft"
+        ):
+            items.append(
+                AttentionItem(
+                    kind="auto_issue_failed",
+                    since=(
+                        local_date(schedule.last_run_error_at)
+                        if schedule.last_run_error_at
+                        else None
+                    ),
+                    expected_date=invoice.recurring_period_start,
+                    invoice_id=invoice.id,
+                )
+            )
+
+    return AttentionResponse(items=items)
+
+
 async def cancel_schedule(
     db: AsyncSession,
     workspace: Workspace,
@@ -487,6 +651,7 @@ async def cancel_schedule(
 
     schedule.status = "cancelled"
     schedule.cancelled_at = datetime.now(UTC)
+    schedule.pause_reason = None
 
     # Generated invoices are independent financial records and are retained.
     await db.commit()
@@ -778,6 +943,257 @@ def _generation_date(schedule: RecurringInvoiceSchedule) -> date:
     return schedule.next_run_date - timedelta(days=schedule.draft_lead_days)
 
 
+async def _record_run_failure(
+    db: AsyncSession,
+    schedule_id: str,
+    code: str,
+    *,
+    invoice_id: str | None = None,
+) -> None:
+    """
+    Keep the latest failed run on the schedule. Called after the failed work
+    has been rolled back, and never raises: failing to record a failure must
+    not stop the rest of the batch.
+    """
+    try:
+        schedule = await db.get(RecurringInvoiceSchedule, schedule_id)
+        if schedule is None:
+            return
+
+        now = datetime.now(UTC)
+        unchanged = (
+            schedule.last_run_error_code == code
+            and schedule.last_run_error_invoice_id == invoice_id
+            and schedule.last_run_error_at is not None
+            and now - schedule.last_run_error_at < _RUN_ERROR_REWRITE_AFTER
+        )
+        if unchanged:
+            return
+
+        schedule.last_run_error_code = code
+        schedule.last_run_error_at = now
+        schedule.last_run_error_invoice_id = invoice_id
+        await db.commit()
+    except Exception:
+        logger.exception("Could not record the failed run for schedule %s", schedule_id)
+        await db.rollback()
+
+
+def _clear_run_failure(schedule: RecurringInvoiceSchedule, code: str) -> None:
+    """Forget a recorded failure of this kind. The caller commits."""
+    if schedule.last_run_error_code == code:
+        schedule.last_run_error_code = None
+        schedule.last_run_error_at = None
+        schedule.last_run_error_invoice_id = None
+
+
+class _ClientMissingError(Exception):
+    """The schedule's client was deleted, so no invoice can be created."""
+
+
+class RecurringConflict(BaggException):
+    """A 409 whose body tells the client exactly which rule stopped the request."""
+
+    def __init__(self, code: str, message: str, **details: Any) -> None:
+        super().__init__(
+            status_code=409,
+            detail={"code": code, "message": message, **details},
+            code=code.upper(),
+        )
+
+
+async def _generate_occurrence(
+    db: AsyncSession,
+    schedule: RecurringInvoiceSchedule,
+    workspace: Workspace,
+) -> tuple[Invoice, bool]:
+    """
+    Create the schedule's next occurrence as a draft and advance the schedule.
+
+    The one authoritative path for both the worker and "create next invoice
+    now". The caller holds the schedule row lock and has already decided that an
+    occurrence may be created. Returns the invoice and whether it was newly
+    created; an invoice that already existed for the period is returned with
+    False after the schedule has been repaired to move past it.
+
+    Raises _ClientMissingError when the client no longer exists.
+    """
+    period_start = schedule.next_run_date
+    next_start = next_occurrence(
+        period_start,
+        schedule.frequency,
+        schedule.interval,
+        anchor_day=schedule.anchor_day,
+        anchor_month=schedule.anchor_month,
+    )
+    period_finish = period_end(period_start, next_start)
+    key = period_key(period_start, schedule.frequency)
+
+    existing = await _existing_period_invoice(db, schedule.id, key)
+    if existing is not None:
+        # Repair schedule advancement if a prior deployment or manual
+        # intervention left an invoice without an advanced schedule.
+        schedule.generated_count += 1
+        schedule.next_run_date = next_start
+        _clear_run_failure(schedule, RUN_ERROR_GENERATION_FAILED)
+        await db.commit()
+        return existing, False
+
+    client = await RecurringInvoiceRepository(db).get_client(
+        schedule.client_id, workspace.id
+    )
+    if client is None:
+        raise _ClientMissingError
+
+    try:
+        invoice = await _create_period_invoice(
+            db,
+            schedule,
+            workspace,
+            client,
+            period_start,
+            period_finish,
+            key,
+        )
+
+        schedule.generated_count += 1
+        schedule.next_run_date = next_start
+        _clear_run_failure(schedule, RUN_ERROR_GENERATION_FAILED)
+
+        if is_schedule_ended(
+            end_rule=schedule.end_rule,
+            generated_count=schedule.generated_count,
+            end_after_count=schedule.end_after_count,
+            end_date=schedule.end_date,
+            next_run_date=schedule.next_run_date,
+        ):
+            schedule.status = "completed"
+            schedule.completed_at = datetime.now(UTC)
+
+        await db.commit()
+        await db.refresh(invoice)
+        return invoice, True
+
+    except IntegrityError:
+        await db.rollback()
+
+        # Another worker may have won the race. Query after rollback.
+        existing = await _existing_period_invoice(db, schedule.id, key)
+        if existing is not None:
+            return existing, False
+        raise
+
+    except Exception:
+        await db.rollback()
+        raise
+
+
+async def create_next_invoice_now(
+    db: AsyncSession,
+    workspace: Workspace,
+    schedule_id: str,
+    *,
+    expected_next_run_date: date,
+    override_overdue_guard: bool = False,
+) -> tuple[Invoice, RecurringInvoiceSchedule, bool, date | None]:
+    """
+    Create the schedule's next invoice as a draft right now.
+
+    This pulls the next occurrence forward; it never adds an extra invoice.
+    The invoice is always a draft. Returns the invoice, the updated schedule,
+    whether the invoice was newly created, and the date Bagg will issue it
+    automatically (only for auto-issue schedules whose invoice date is today or
+    still ahead, which is when the worker's same-day scan issues drafts).
+    """
+
+    async def refuse(code: str, message: str, **details: Any) -> None:
+        # Release the schedule row lock before answering.
+        await db.rollback()
+        raise RecurringConflict(code, message, **details)
+
+    schedule = await get_schedule(db, workspace, schedule_id, lock=True)
+
+    if schedule.status != "active":
+        await refuse(
+            "schedule_not_active",
+            "Only an active schedule can create an invoice. "
+            "Resume it first."
+            if schedule.status == "paused"
+            else "Only an active schedule can create an invoice.",
+        )
+
+    await require_recurring_entitlement(db, workspace)
+
+    if schedule.next_run_date != expected_next_run_date:
+        await db.refresh(schedule)
+        current = RecurringScheduleResponse.model_validate(schedule).model_dump(
+            mode="json"
+        )
+        await refuse(
+            "schedule_changed",
+            "This schedule changed while you were looking at it. "
+            "Check the next invoice date and try again.",
+            schedule=current,
+        )
+
+    if is_schedule_ended(
+        end_rule=schedule.end_rule,
+        generated_count=schedule.generated_count,
+        end_after_count=schedule.end_after_count,
+        end_date=schedule.end_date,
+        next_run_date=schedule.next_run_date,
+    ):
+        schedule.status = "completed"
+        schedule.completed_at = datetime.now(UTC)
+        await db.commit()
+        raise RecurringConflict(
+            "schedule_ended", "This schedule has no invoices left to create."
+        )
+
+    today = business_today(workspace.timezone)
+
+    if not override_overdue_guard and await _should_pause_for_overdue(
+        db, schedule, today
+    ):
+        previous = await _previous_invoice(db, schedule)
+        await refuse(
+            "previous_invoice_overdue",
+            "The last invoice from this schedule is overdue.",
+            invoice_id=previous.id,
+            invoice_number=previous.invoice_number,
+            days_overdue=(today - previous.due_date).days,
+            threshold_days=schedule.pause_if_previous_overdue_days,
+        )
+
+    try:
+        invoice, created = await _generate_occurrence(db, schedule, workspace)
+    except _ClientMissingError:
+        await refuse(
+            "client_missing",
+            "This schedule's client no longer exists.",
+        )
+    except RecurringInvoiceError as exc:
+        await db.rollback()
+        raise BaggException(
+            status_code=422,
+            detail={"code": "invalid_schedule_terms", "message": str(exc)},
+            code="INVALID_SCHEDULE_TERMS",
+        ) from exc
+
+    await db.refresh(schedule)
+
+    will_issue_on = None
+    if (
+        created
+        and schedule.issue_mode == "auto_issue"
+        and invoice.recurring_period_start is not None
+        and invoice.recurring_period_start >= today
+    ):
+        will_issue_on = invoice.recurring_period_start
+
+    return invoice, schedule, created, will_issue_on
+
+
 async def generate_one_due_schedule(
     db: AsyncSession,
     schedule_id: str,
@@ -827,6 +1243,7 @@ async def generate_one_due_schedule(
     if await _should_pause_for_overdue(db, schedule, today):
         schedule.status = "paused"
         schedule.paused_at = datetime.now(UTC)
+        schedule.pause_reason = PAUSE_REASON_PREVIOUS_INVOICE_OVERDUE
         await db.commit()
         return None
 
@@ -839,37 +1256,12 @@ async def generate_one_due_schedule(
         await db.rollback()
         return None
 
-    period_start = schedule.next_run_date
-    next_start = next_occurrence(
-        period_start,
-        schedule.frequency,
-        schedule.interval,
-        anchor_day=schedule.anchor_day,
-        anchor_month=schedule.anchor_month,
-    )
-    period_finish = period_end(period_start, next_start)
-    key = period_key(period_start, schedule.frequency)
-
-    existing = await _existing_period_invoice(
-        db,
-        schedule.id,
-        key,
-    )
-    if existing is not None:
-        # Repair schedule advancement if a prior deployment or manual
-        # intervention left an invoice without an advanced schedule.
-        schedule.generated_count += 1
-        schedule.next_run_date = next_start
-        await db.commit()
-        return existing
-
-    client = await RecurringInvoiceRepository(db).get_client(
-        schedule.client_id, workspace.id
-    )
-
-    if client is None:
+    try:
+        invoice, _created = await _generate_occurrence(db, schedule, workspace)
+    except _ClientMissingError:
         schedule.status = "paused"
         schedule.paused_at = datetime.now(UTC)
+        schedule.pause_reason = PAUSE_REASON_CLIENT_MISSING
         await db.commit()
         logger.error(
             "Recurring schedule %s paused: client no longer exists.",
@@ -877,50 +1269,7 @@ async def generate_one_due_schedule(
         )
         return None
 
-    try:
-        invoice = await _create_period_invoice(
-            db,
-            schedule,
-            workspace,
-            client,
-            period_start,
-            period_finish,
-            key,
-        )
-
-        schedule.generated_count += 1
-        schedule.next_run_date = next_start
-
-        if is_schedule_ended(
-            end_rule=schedule.end_rule,
-            generated_count=schedule.generated_count,
-            end_after_count=schedule.end_after_count,
-            end_date=schedule.end_date,
-            next_run_date=schedule.next_run_date,
-        ):
-            schedule.status = "completed"
-            schedule.completed_at = datetime.now(UTC)
-
-        await db.commit()
-        await db.refresh(invoice)
-        return invoice
-
-    except IntegrityError:
-        await db.rollback()
-
-        # Another worker may have won the race. Query after rollback.
-        existing = await _existing_period_invoice(
-            db,
-            schedule.id,
-            key,
-        )
-        if existing is not None:
-            return existing
-        raise
-
-    except Exception:
-        await db.rollback()
-        raise
+    return invoice
 
 
 async def process_due_recurring_invoices(
@@ -955,18 +1304,34 @@ async def process_due_recurring_invoices(
         local_date = today or business_today(workspace.timezone)
         if invoice.recurring_period_start != local_date:
             return False
+        # Read these now: committing or rolling back expires loaded objects.
+        invoice_id = invoice.id
+        schedule_id = schedule.id
+        had_issue_failure = schedule.last_run_error_code == RUN_ERROR_AUTO_ISSUE_FAILED
         try:
-            await finalize_invoice(db, workspace, invoice.id)
-            issued_invoice_ids.add(invoice.id)
+            await finalize_invoice(db, workspace, invoice_id)
+            issued_invoice_ids.add(invoice_id)
             auto_issued += 1
+            if had_issue_failure:
+                schedule = await db.get(RecurringInvoiceSchedule, schedule_id)
+                if schedule is not None:
+                    await db.refresh(schedule)
+                    _clear_run_failure(schedule, RUN_ERROR_AUTO_ISSUE_FAILED)
+                    await db.commit()
             return True
         except Exception:
             errors += 1
             logger.exception(
                 "Auto-issue failed for recurring invoice %s on its scheduled date",
-                invoice.id,
+                invoice_id,
             )
             await db.rollback()
+            await _record_run_failure(
+                db,
+                schedule_id,
+                RUN_ERROR_AUTO_ISSUE_FAILED,
+                invoice_id=invoice_id,
+            )
             return False
 
     for schedule_id in schedule_ids:
@@ -983,6 +1348,7 @@ async def process_due_recurring_invoices(
             errors += 1
             logger.exception("Failed processing recurring schedule %s", schedule_id)
             await db.rollback()
+            await _record_run_failure(db, schedule_id, RUN_ERROR_GENERATION_FAILED)
 
     # If generation committed but finalisation failed, the schedule has already
     # advanced. Revisit today's auto-issue drafts in this same-day retry window.

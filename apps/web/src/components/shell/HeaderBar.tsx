@@ -45,9 +45,7 @@ export function MobileHeader({
         'border-b-brut border-ink bg-surface px-4 sm:hidden',
       )}
     >
-      <ClientOnly>
-        <WorkspaceSwitcher businessName={businessName} variant="plain" />
-      </ClientOnly>
+      <WorkspaceSwitcher businessName={businessName} variant="plain" />
 
       <div className="flex shrink-0 items-center gap-1">
         <ClientOnly>

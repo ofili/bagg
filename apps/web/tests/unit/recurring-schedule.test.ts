@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addDaysIso,
+  createNextPreview,
   daysBetweenIso,
   describeFrequency,
   nextOccurrenceIso,
   relativeDays,
+  resumePreview,
   scheduleTotals,
   summarizeOccurrences,
   upcomingRunDates,
@@ -112,5 +114,45 @@ describe('money', () => {
     ]);
 
     expect(summary).toEqual({ invoicedMinor: 300, paidMinor: 100, unpaidMinor: 200 });
+  });
+});
+
+describe('createNextPreview', () => {
+  const s = { ...base, issue_mode: 'draft' };
+
+  it('works out the period, the date after it, and who issues it', () => {
+    expect(createNextPreview(s, '2026-12-08')).toEqual({
+      periodStart: '2027-01-01',
+      periodEnd: '2027-01-31',
+      following: '2027-02-01',
+      autoIssueOn: null,
+    });
+  });
+
+  it('auto-issues only when the invoice date is today or ahead', () => {
+    const auto = { ...s, issue_mode: 'auto_issue' };
+    expect(createNextPreview(auto, '2026-12-08').autoIssueOn).toBe('2027-01-01');
+    expect(createNextPreview(auto, '2027-01-01').autoIssueOn).toBe('2027-01-01');
+    expect(createNextPreview(auto, '2027-01-02').autoIssueOn).toBeNull();
+  });
+});
+
+describe('resumePreview', () => {
+  it('skips every date that has already passed and never bills them late', () => {
+    const result = resumePreview({ ...base, next_run_date: '2026-10-01' }, '2026-12-08');
+
+    expect(result.nextRunDate).toBe('2027-01-01');
+    expect(result.skippedCount).toBe(3);
+    expect(result.skippedDates).toEqual(['2026-10-01', '2026-11-01', '2026-12-01']);
+    expect(result.endsOnResume).toBe(false);
+  });
+
+  it('skips nothing when the next date is still ahead', () => {
+    expect(resumePreview(base, '2026-12-08')).toMatchObject({ nextRunDate: '2027-01-01', skippedCount: 0 });
+  });
+
+  it('ends the schedule on resume when skipping leaves nothing to create', () => {
+    const s = { ...base, next_run_date: '2026-12-01', end_rule: 'on_date' as const, end_date: '2026-12-31' };
+    expect(resumePreview(s, '2026-12-08').endsOnResume).toBe(true);
   });
 });

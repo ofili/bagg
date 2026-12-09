@@ -159,6 +159,20 @@ class RecurringInvoiceSchedule(Base):
     pause_started_on = Column(Date, nullable=True)
     resume_policy = Column(String(24), nullable=True)
 
+    # Why a paused schedule is paused: "user", "previous_invoice_overdue" or
+    # "client_missing". Null when active, ended, or paused before this was
+    # recorded and not recoverable from the data.
+    pause_reason = Column(String(32), nullable=True)
+
+    # The most recent run that failed, so the person can see it instead of it
+    # living only in logs. "generation_failed" is cleared by the next
+    # successful generation; "auto_issue_failed" is cleared by the next
+    # successful automatic issue. last_run_error_invoice_id is the invoice
+    # that could not be issued, for "auto_issue_failed".
+    last_run_error_code = Column(String(32), nullable=True)
+    last_run_error_at = Column(DateTime(timezone=True), nullable=True)
+    last_run_error_invoice_id = Column(String, nullable=True)
+
     # Review reminders are tracked per generated invoice, not merely
     # per schedule, to prevent repeated notifications after worker retries.
     last_review_reminder_invoice_id = Column(String, nullable=True)

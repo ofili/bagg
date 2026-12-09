@@ -259,6 +259,9 @@ class RecurringScheduleResponse(BaseModel):
 
     paused_at: datetime | None
     pause_started_on: date | None
+    pause_reason: str | None
+    last_run_error_code: str | None
+    last_run_error_at: datetime | None
     resume_policy: str | None
     cancelled_at: datetime | None
     completed_at: datetime | None
@@ -329,3 +332,71 @@ def _validate_deposit_fields(
         raise ValueError(
             "Specify either a deposit percentage or a fixed deposit amount, not both."
         )
+
+
+class CreateNextInvoiceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The next run date the person was looking at. A request made against a
+    # schedule that has since moved on is refused, so a double tap cannot
+    # create two invoices.
+    expected_next_run_date: date
+    override_overdue_guard: bool = False
+
+
+class CreateNextInvoiceResponse(BaseModel):
+    created: bool
+    # Set when Bagg will issue the draft itself, and on which date.
+    will_auto_issue_on: date | None = None
+    occurrence: RecurringOccurrenceResponse
+    schedule: RecurringScheduleResponse
+
+
+class ResumePreviewInvoice(BaseModel):
+    invoice_id: str
+    invoice_number: str | None
+    due_date: date
+    days_overdue: int
+
+
+class ResumePreviewResponse(BaseModel):
+    """What resuming a paused schedule would do, without doing it."""
+
+    # The next invoice date once every date that has already passed is skipped.
+    next_run_date: date
+    skipped_count: int
+    # The first few skipped dates; skipped_count has the full number.
+    skipped_dates: list[date]
+    # True when skipping leaves the schedule with nothing left to create.
+    ends_on_resume: bool
+    # True when the overdue rule would pause the schedule again straight away,
+    # because the last invoice is still unpaid past the rule's limit.
+    will_pause_again: bool
+    previous_invoice: ResumePreviewInvoice | None = None
+    # True when the schedule's client no longer exists. Resuming would pause
+    # the schedule again when its next invoice is due.
+    client_missing: bool = False
+
+
+AttentionKind = Literal[
+    "plan_blocked",
+    "generation_failed",
+    "generation_late",
+    "auto_issue_failed",
+]
+
+
+class AttentionItem(BaseModel):
+    kind: AttentionKind
+    # The business date the problem began or was last seen.
+    since: date | None = None
+    # The invoice date that is affected.
+    expected_date: date | None = None
+    days_late: int | None = None
+    invoice_id: str | None = None
+
+
+class AttentionResponse(BaseModel):
+    """What needs the person's attention on a schedule. Empty when all is well."""
+
+    items: list[AttentionItem]

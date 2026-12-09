@@ -58,6 +58,7 @@ export interface RecurringSchedule {
   generated_count: number;
   paused_at?: string | null;
   pause_started_on?: string | null;
+  pause_reason?: 'user' | 'previous_invoice_overdue' | 'client_missing' | null;
   resume_policy?: string | null;
   cancelled_at?: string | null;
   completed_at?: string | null;

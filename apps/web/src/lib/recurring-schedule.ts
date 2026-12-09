@@ -181,3 +181,46 @@ export function summarizeOccurrences(occurrences: OccurrenceMoneyInput[]) {
 
   return { invoicedMinor, paidMinor, unpaidMinor: invoicedMinor - paidMinor };
 }
+
+/**
+ * What "create next invoice now" will do, for the confirmation dialog.
+ * `autoIssueOn` is set when Bagg will issue the draft itself: an auto-issue
+ * schedule whose invoice date is today or still ahead.
+ */
+export function createNextPreview(
+  s: Pick<ScheduleTiming, 'frequency' | 'interval' | 'next_run_date' | 'anchor_day' | 'anchor_month'> & {
+    issue_mode: string;
+  },
+  today: string,
+) {
+  const following = nextOccurrenceIso(s.next_run_date, s.frequency, s.interval, s.anchor_day, s.anchor_month);
+
+  return {
+    periodStart: s.next_run_date,
+    periodEnd: addDaysIso(following, -1),
+    following,
+    autoIssueOn: s.issue_mode === 'auto_issue' && s.next_run_date >= today ? s.next_run_date : null,
+  };
+}
+
+/**
+ * What resuming a paused schedule does, mirroring the API: every date that has
+ * already passed is skipped (never billed late), and the schedule ends on
+ * resume if that leaves it with nothing to create.
+ */
+export function resumePreview(s: ScheduleTiming, today: string) {
+  let next = s.next_run_date;
+  const skipped: string[] = [];
+
+  while (next < today && skipped.length < 5_000) {
+    skipped.push(next);
+    next = nextOccurrenceIso(next, s.frequency, s.interval, s.anchor_day, s.anchor_month);
+  }
+
+  return {
+    nextRunDate: next,
+    skippedCount: skipped.length,
+    skippedDates: skipped.slice(0, 3),
+    endsOnResume: hasEnded(s, s.generated_count, next),
+  };
+}
