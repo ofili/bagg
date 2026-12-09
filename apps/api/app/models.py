@@ -8,12 +8,15 @@ module before issuing queries.
 import app.domains.activation.models
 import app.domains.admin_auth.auth_models
 import app.domains.admin_auth.models
+import app.domains.admin_auth.security_settings
 import app.domains.attachments.models  # noqa: F401
 import app.domains.audit.models
 import app.domains.auth.models
 import app.domains.billing.models
 import app.domains.clients.models
 import app.domains.compliance.models
+import app.domains.control_plane.rbac.models
+import app.domains.control_plane.security_models  # noqa: F401
 import app.domains.documents.models
 import app.domains.engagements.models
 import app.domains.entitlements.models
@@ -33,6 +36,4 @@ import app.domains.sharing.models
 import app.domains.sharing.secret_models
 import app.domains.workspaces.models
 import app.integrations.email_models
-import app.jobs.heartbeat_models  # noqa: F401'
-import app.domains.control_plane.rbac.models
-import app.domains.control_plane.security_models  # noqa: F401
+import app.jobs.heartbeat_models  # noqa: F401

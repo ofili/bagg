@@ -1,15 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
+from datetime import UTC, datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.domains.admin_auth.models import AdminUser
 from app.domains.control_plane.context import ControlRequestContext
-from app.domains.control_plane.rbac.catalogue import ROLE_CATALOGUE
 from app.domains.control_plane.rbac.dependencies import require_permission
 from app.domains.control_plane.rbac.models import (
     AdminRole,
     AdminRoleAssignment,
+    AdminRolePermission,
 )
+from app.domains.control_plane.rbac.permissions import PERMISSIONS
 from app.domains.control_plane.rbac.schemas import (
     RoleAssignmentCreate,
     RoleAssignmentResponse,
@@ -18,6 +22,7 @@ from app.domains.control_plane.rbac.schemas import (
 from app.domains.control_plane.rbac.service import (
     RBACError,
     assign_role,
+    get_staff_access,
     revoke_role,
     seed_role_catalogue,
 )
@@ -43,6 +48,13 @@ async def list_roles(
     )
     roles = result.scalars().all()
 
+    permission_result = await db.execute(
+        select(AdminRolePermission.role_id, AdminRolePermission.permission_key)
+    )
+    permissions_by_role: dict[str, set[str]] = {}
+    for role_id, permission_key in permission_result.all():
+        permissions_by_role.setdefault(role_id, set()).add(permission_key)
+
     return [
         {
             "id": role.id,
@@ -50,31 +62,126 @@ async def list_roles(
             "name": role.name,
             "description": role.description,
             "is_system": role.is_system,
-            "permissions": sorted(
-                ROLE_CATALOGUE.get(role.key, {}).get("permissions", ())
-            ),
+            "permissions": sorted(permissions_by_role.get(role.id, set())),
         }
         for role in roles
+    ]
+
+
+@router.get("/permissions")
+async def list_permissions(
+    response: Response,
+    context: ControlRequestContext = Depends(require_role_management),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    return [
+        {
+            "key": permission.key,
+            "resource": permission.resource,
+            "action": permission.action,
+            "description": permission.description,
+        }
+        for permission in sorted(
+            PERMISSIONS.values(),
+            key=lambda item: item.key,
+        )
     ]
 
 
 @router.get("/assignments", response_model=list[RoleAssignmentResponse])
 async def list_role_assignments(
     response: Response,
-    admin_user_id: str | None = None,
+    admin_user_id: str | None = Query(default=None, max_length=40),
+    role_key: str | None = Query(default=None, max_length=80),
+    scope_type: str | None = Query(
+        default=None,
+        pattern="^(platform|workspace)$",
+    ),
+    scope_id: str | None = Query(default=None, max_length=160),
+    active_only: bool = False,
+    expiring_within_days: int | None = Query(default=None, ge=1, le=365),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(require_role_management),
 ):
     response.headers["Cache-Control"] = "no-store"
 
-    statement = select(AdminRoleAssignment).order_by(
-        AdminRoleAssignment.assigned_at.desc()
-    )
+    now = datetime.now(UTC)
+    conditions: list = []
+    joins: list = []
+
     if admin_user_id:
-        statement = statement.where(AdminRoleAssignment.admin_user_id == admin_user_id)
+        conditions.append(AdminRoleAssignment.admin_user_id == admin_user_id.strip())
+    if role_key:
+        joins.append((AdminRole, AdminRole.id == AdminRoleAssignment.role_id))
+        conditions.append(AdminRole.key == role_key.strip().lower())
+    if scope_type:
+        conditions.append(AdminRoleAssignment.scope_type == scope_type)
+    if scope_id:
+        conditions.append(AdminRoleAssignment.scope_id == scope_id.strip())
+    if active_only:
+        conditions.append(AdminRoleAssignment.revoked_at.is_(None))
+        conditions.append(
+            or_(
+                AdminRoleAssignment.expires_at.is_(None),
+                AdminRoleAssignment.expires_at > now,
+            )
+        )
+    if expiring_within_days is not None:
+        conditions.append(AdminRoleAssignment.revoked_at.is_(None))
+        conditions.append(AdminRoleAssignment.expires_at.is_not(None))
+        conditions.append(AdminRoleAssignment.expires_at > now)
+        conditions.append(
+            AdminRoleAssignment.expires_at <= now + timedelta(days=expiring_within_days)
+        )
+
+    count_statement = select(func.count(AdminRoleAssignment.id))
+    statement = select(AdminRoleAssignment)
+
+    for target, on_clause in joins:
+        count_statement = count_statement.join(target, on_clause)
+        statement = statement.join(target, on_clause)
+
+    total = (await db.execute(count_statement.where(*conditions))).scalar_one()
+
+    statement = (
+        statement.where(*conditions)
+        .order_by(AdminRoleAssignment.assigned_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
 
     result = await db.execute(statement)
+    response.headers["X-Total-Count"] = str(total)
     return list(result.scalars().all())
+
+
+@router.get("/access/{admin_user_id}")
+async def get_staff_role_access(
+    admin_user_id: str,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(require_role_management),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    staff = (
+        await db.execute(select(AdminUser).where(AdminUser.id == admin_user_id))
+    ).scalar_one_or_none()
+    if staff is None:
+        raise HTTPException(status_code=404, detail="Staff identity not found.")
+
+    return {
+        "staff": {
+            "id": staff.id,
+            "email": staff.email,
+            "full_name": staff.full_name,
+            "status": staff.status,
+        },
+        "access": await get_staff_access(db, staff.id),
+    }
 
 
 @router.post(

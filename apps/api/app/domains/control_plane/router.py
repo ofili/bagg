@@ -1,16 +1,25 @@
-from datetime import UTC, date, datetime
+import csv
+import io
+import json
+import re
+from datetime import UTC, date, datetime, time, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.domains.admin_auth.audit import record_admin_auth_event
 from app.domains.admin_auth.auth_models import AdminCredential, AdminSession
-from app.domains.admin_auth.auth_service import AdminAuthenticationService
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
+from app.domains.admin_auth.security_settings import (
+    SecuritySettingsError,
+    get_effective_security_settings,
+    update_security_settings,
+)
 from app.domains.admin_auth.service import AdminAuthError, AdminUserService
 from app.domains.admin_auth.staff_router import _ensure_not_final_owner
 from app.domains.attachments.models import Attachment
@@ -23,6 +32,7 @@ from app.domains.attachments.service import (
     update_attachment_policy,
 )
 from app.domains.audit.models import PlatformAuditEvent
+from app.domains.audit.service import record_platform_audit_event
 from app.domains.auth.models import User, UserSession
 from app.domains.billing.models import (
     BillingCheckout,
@@ -54,6 +64,7 @@ from app.domains.entitlements.service import (
     list_entitlement_overrides,
     revoke_entitlement_override,
 )
+from app.domains.onboarding.models import OnboardingProgress
 from app.domains.security.models import SecurityAuditEvent
 from app.domains.workspaces.models import Workspace
 from app.integrations.email_models import EmailOutbox
@@ -75,6 +86,11 @@ _platform_settings_manage = require_permission("platform.settings.manage")
 # Workspace-scoped permissions
 _workspace_read = require_permission(
     "workspaces.read",
+    scope_type="workspace",
+    scope_id_param="workspace_id",
+)
+_workspaces_manage = require_permission(
+    "workspaces.manage",
     scope_type="workspace",
     scope_id_param="workspace_id",
 )
@@ -436,6 +452,182 @@ async def get_control_plane_workspace(
     }
 
 
+class WorkspaceOwnershipTransferRequest(BaseModel):
+    target_user_id: str | None = Field(default=None, max_length=40)
+    target_email: str | None = Field(default=None, max_length=320)
+    reason: str = Field(min_length=5, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        has_id = bool(self.target_user_id and self.target_user_id.strip())
+        has_email = bool(self.target_email and self.target_email.strip())
+
+        if has_id == has_email:
+            raise ValueError(
+                "Provide exactly one of target_user_id or target_email."
+            )
+
+        self.reason = self.reason.strip()
+        if len(self.reason) < 5:
+            raise ValueError("A meaningful reason is required.")
+
+        return self
+
+
+@router.post("/workspaces/{workspace_id}/transfer-ownership")
+async def transfer_control_plane_workspace_ownership(
+    workspace_id: str,
+    payload: WorkspaceOwnershipTransferRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(_workspaces_manage),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    workspace = (
+        await db.execute(
+            select(Workspace)
+            .where(Workspace.id == workspace_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+
+    if payload.target_user_id:
+        target = (
+            await db.execute(
+                select(User)
+                .where(
+                    User.id == payload.target_user_id.strip(),
+                    User.is_active.is_(True),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+    else:
+        target_email = (payload.target_email or "").strip().casefold()
+        target = (
+            await db.execute(
+                select(User)
+                .where(
+                    func.lower(User.email) == target_email,
+                    User.is_active.is_(True),
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+
+    if target is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Target customer not found or inactive.",
+        )
+    if target.id == workspace.owner_id:
+        raise HTTPException(
+            status_code=409,
+            detail="Target customer already owns this workspace.",
+        )
+
+    previous_owner_id = workspace.owner_id
+    workspace.owner_id = target.id
+
+    await record_admin_auth_event(
+        db,
+        action="admin.workspace.ownership_transferred",
+        target_type="workspace",
+        target_id=workspace.id,
+        actor_id=context.staff.id,
+        reason=payload.reason,
+        metadata={
+            "previous_owner_id": previous_owner_id,
+            "new_owner_id": target.id,
+            "new_owner_email": target.email,
+            "workspace_name": workspace.name,
+        },
+        correlation_id=context.correlation_id,
+    )
+    await db.commit()
+
+    return {
+        "workspace_id": workspace.id,
+        "previous_owner_id": previous_owner_id,
+        "new_owner_id": target.id,
+    }
+
+
+class WorkspaceActionRequest(BaseModel):
+    reason: str = Field(min_length=5, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_reason(self):
+        self.reason = self.reason.strip()
+        if len(self.reason) < 5:
+            raise ValueError("A meaningful reason is required.")
+        return self
+
+
+@router.post("/workspaces/{workspace_id}/onboarding/reset")
+async def reset_control_plane_workspace_onboarding(
+    workspace_id: str,
+    payload: WorkspaceActionRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(_workspaces_manage),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    workspace = (
+        await db.execute(
+            select(Workspace)
+            .where(Workspace.id == workspace_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if workspace is None:
+        raise HTTPException(status_code=404, detail="Workspace not found.")
+
+    previous_completed = workspace.onboarding_completed
+    workspace.onboarding_completed = False
+
+    progress = (
+        await db.execute(
+            select(OnboardingProgress)
+            .where(OnboardingProgress.workspace_id == workspace.id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+
+    if progress is not None:
+        progress.status = "not_started"
+        progress.current_step = "business_profile"
+        progress.completed_steps = []
+        progress.skipped_steps = []
+        progress.started_at = None
+        progress.completed_at = None
+
+    await record_admin_auth_event(
+        db,
+        action="admin.workspace.onboarding_reset",
+        target_type="workspace",
+        target_id=workspace.id,
+        actor_id=context.staff.id,
+        reason=payload.reason,
+        metadata={
+            "previous_completed": previous_completed,
+            "progress_reset": progress is not None,
+        },
+        correlation_id=context.correlation_id,
+    )
+    await db.commit()
+
+    return {
+        "workspace_id": workspace.id,
+        "onboarding_completed": False,
+        "progress_reset": progress is not None,
+    }
+
+
 @router.get("/entitlements/catalog")
 async def get_control_plane_entitlement_catalog(
     response: Response,
@@ -569,6 +761,76 @@ async def revoke_workspace_entitlement_override(
         ) from exc
 
 
+def _platform_audit_conditions(
+    *,
+    action: str | None,
+    outcome: str | None,
+    target_id: str | None,
+    target_type: str | None,
+    actor_type: str | None,
+    actor_id: str | None,
+    correlation_id: str | None,
+    from_date: date | None,
+    to_date: date | None,
+) -> list:
+    if from_date and to_date and from_date > to_date:
+        raise HTTPException(
+            status_code=422,
+            detail="from_date cannot be later than to_date.",
+        )
+
+    conditions: list = []
+
+    if action:
+        conditions.append(PlatformAuditEvent.action == action.strip())
+    if outcome:
+        conditions.append(PlatformAuditEvent.outcome == outcome)
+    if target_id:
+        conditions.append(PlatformAuditEvent.target_id == target_id.strip())
+    if target_type:
+        conditions.append(PlatformAuditEvent.target_type == target_type.strip())
+    if actor_type:
+        conditions.append(PlatformAuditEvent.actor_type == actor_type)
+    if actor_id:
+        conditions.append(PlatformAuditEvent.actor_id == actor_id.strip())
+    if correlation_id:
+        conditions.append(
+            PlatformAuditEvent.correlation_id == correlation_id.strip()
+        )
+    if from_date:
+        conditions.append(
+            PlatformAuditEvent.occurred_at
+            >= datetime.combine(from_date, time.min, tzinfo=UTC)
+        )
+    if to_date:
+        conditions.append(
+            PlatformAuditEvent.occurred_at
+            < datetime.combine(
+                to_date + timedelta(days=1),
+                time.min,
+                tzinfo=UTC,
+            )
+        )
+
+    return conditions
+
+
+def _serialize_platform_audit_event(event: PlatformAuditEvent) -> dict:
+    return {
+        "id": event.id,
+        "actor_type": event.actor_type,
+        "actor_id": event.actor_id,
+        "action": event.action,
+        "target_type": event.target_type,
+        "target_id": event.target_id,
+        "outcome": event.outcome,
+        "reason": event.reason,
+        "metadata": event.metadata_json,
+        "correlation_id": event.correlation_id,
+        "occurred_at": event.occurred_at,
+    }
+
+
 @router.get("/audit")
 async def list_platform_audit_events(
     response: Response,
@@ -580,40 +842,188 @@ async def list_platform_audit_events(
         pattern="^(success|failure|denied|partial)$",
     ),
     target_id: str | None = Query(default=None, max_length=160),
+    target_type: str | None = Query(default=None, max_length=80),
+    actor_type: str | None = Query(
+        default=None,
+        pattern="^(admin|system|service)$",
+    ),
+    actor_id: str | None = Query(default=None, max_length=160),
+    correlation_id: str | None = Query(default=None, max_length=120),
+    from_date: date | None = None,
+    to_date: date | None = None,
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(_audit_platform_read),
 ):
     response.headers["Cache-Control"] = "no-store"
 
-    statement = select(PlatformAuditEvent).order_by(
-        PlatformAuditEvent.occurred_at.desc(),
-        PlatformAuditEvent.id.desc(),
+    conditions = _platform_audit_conditions(
+        action=action,
+        outcome=outcome,
+        target_id=target_id,
+        target_type=target_type,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        correlation_id=correlation_id,
+        from_date=from_date,
+        to_date=to_date,
     )
-    if action:
-        statement = statement.where(PlatformAuditEvent.action == action.strip())
-    if outcome:
-        statement = statement.where(PlatformAuditEvent.outcome == outcome)
-    if target_id:
-        statement = statement.where(PlatformAuditEvent.target_id == target_id.strip())
 
-    result = await db.execute(statement.offset(offset).limit(limit))
-    events = result.scalars().all()
-    return [
-        {
-            "id": event.id,
-            "actor_type": event.actor_type,
-            "actor_id": event.actor_id,
-            "action": event.action,
-            "target_type": event.target_type,
-            "target_id": event.target_id,
-            "outcome": event.outcome,
-            "reason": event.reason,
-            "metadata": event.metadata_json,
-            "correlation_id": event.correlation_id,
-            "occurred_at": event.occurred_at,
-        }
-        for event in events
-    ]
+    total = (
+        await db.execute(
+            select(func.count(PlatformAuditEvent.id)).where(*conditions)
+        )
+    ).scalar_one()
+
+    statement = (
+        select(PlatformAuditEvent)
+        .where(*conditions)
+        .order_by(
+            PlatformAuditEvent.occurred_at.desc(),
+            PlatformAuditEvent.id.desc(),
+        )
+        .offset(offset)
+        .limit(limit)
+    )
+    events = (await db.execute(statement)).scalars().all()
+
+    response.headers["X-Total-Count"] = str(total)
+    return [_serialize_platform_audit_event(event) for event in events]
+
+
+def _csv_safe(value: str) -> str:
+    """Neutralize spreadsheet formula prefixes in exported text cells.
+
+    Audit fields can contain operator-supplied text. Prefixing a leading
+    formula character keeps spreadsheet applications from executing it.
+    """
+
+    if value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return f"'{value}"
+    return value
+
+
+@router.get("/audit/export")
+async def export_platform_audit_events(
+    action: str | None = Query(default=None, max_length=120),
+    outcome: str | None = Query(
+        default=None,
+        pattern="^(success|failure|denied|partial)$",
+    ),
+    target_id: str | None = Query(default=None, max_length=160),
+    target_type: str | None = Query(default=None, max_length=80),
+    actor_type: str | None = Query(
+        default=None,
+        pattern="^(admin|system|service)$",
+    ),
+    actor_id: str | None = Query(default=None, max_length=160),
+    correlation_id: str | None = Query(default=None, max_length=120),
+    from_date: date | None = None,
+    to_date: date | None = None,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(_audit_platform_read),
+):
+    conditions = _platform_audit_conditions(
+        action=action,
+        outcome=outcome,
+        target_id=target_id,
+        target_type=target_type,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        correlation_id=correlation_id,
+        from_date=from_date,
+        to_date=to_date,
+    )
+
+    events = (
+        await db.execute(
+            select(PlatformAuditEvent)
+            .where(*conditions)
+            .order_by(
+                PlatformAuditEvent.occurred_at.desc(),
+                PlatformAuditEvent.id.desc(),
+            )
+            .limit(10000)
+        )
+    ).scalars().all()
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "id",
+            "occurred_at",
+            "actor_type",
+            "actor_id",
+            "action",
+            "target_type",
+            "target_id",
+            "outcome",
+            "reason",
+            "correlation_id",
+            "before_state",
+            "after_state",
+            "metadata",
+        ]
+    )
+
+    for event in events:
+        writer.writerow(
+            [
+                _csv_safe(event.id),
+                event.occurred_at.isoformat(),
+                event.actor_type,
+                _csv_safe(event.actor_id or ""),
+                _csv_safe(event.action),
+                _csv_safe(event.target_type),
+                _csv_safe(event.target_id),
+                event.outcome,
+                _csv_safe(event.reason or ""),
+                _csv_safe(event.correlation_id or ""),
+                json.dumps(event.before_state, sort_keys=True)
+                if event.before_state is not None
+                else "",
+                json.dumps(event.after_state, sort_keys=True)
+                if event.after_state is not None
+                else "",
+                json.dumps(event.metadata_json, sort_keys=True),
+            ]
+        )
+
+    await record_platform_audit_event(
+        db,
+        actor_type="admin",
+        actor_id=context.staff.id,
+        action="control_plane.audit.exported",
+        target_type="platform_audit_event",
+        target_id="platform",
+        reason="Platform audit export.",
+        metadata={
+            "row_count": len(events),
+            "filters": {
+                "action": action,
+                "outcome": outcome,
+                "target_id": target_id,
+                "target_type": target_type,
+                "actor_type": actor_type,
+                "actor_id": actor_id,
+                "correlation_id": correlation_id,
+                "from_date": from_date.isoformat() if from_date else None,
+                "to_date": to_date.isoformat() if to_date else None,
+            },
+        },
+        correlation_id=context.correlation_id,
+    )
+    await db.commit()
+
+    filename = f"platform-audit-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.csv"
+    return Response(
+        content=buffer.getvalue(),
+        media_type="text/csv",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="{filename}"',
+        },
+    )
 
 
 @router.get("/operations/failures")
@@ -766,21 +1176,84 @@ async def retry_failed_document_job(
     return {"message": "Document job queued for retry."}
 
 
-@router.get("/settings")
-async def get_control_plane_settings(
-    response: Response,
-    context: ControlRequestContext = Depends(_platform_settings_manage),
-):
-    response.headers["Cache-Control"] = "no-store"
+def _serialize_control_plane_settings(effective: dict[str, int]) -> dict:
     return {
         "environment": settings.ENVIRONMENT,
         "admin_email_domain": settings.control_plane_admin_email_domain,
-        "session_hours": AdminAuthenticationService.SESSION_HOURS,
-        "max_password_failures": AdminAuthenticationService.MAX_PASSWORD_FAILURES,
-        "password_lock_minutes": AdminAuthenticationService.PASSWORD_LOCK_MINUTES,
-        "password_reset_minutes": AdminAuthenticationService.PASSWORD_RESET_MINUTES,
+        "session_hours": effective["session_hours"],
+        "max_password_failures": effective["max_password_failures"],
+        "password_lock_minutes": effective["password_lock_minutes"],
+        "password_reset_minutes": effective["password_reset_minutes"],
         "owner_recovery_configured": bool(settings.CONTROL_PLANE_OWNER_RECOVERY_TOKEN),
     }
+
+
+@router.get("/settings")
+async def get_control_plane_settings(
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(_platform_settings_manage),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return _serialize_control_plane_settings(
+        await get_effective_security_settings(db)
+    )
+
+
+class SecuritySettingsUpdateRequest(BaseModel):
+    session_hours: int | None = Field(default=None, ge=1, le=168)
+    max_password_failures: int | None = Field(default=None, ge=3, le=20)
+    password_lock_minutes: int | None = Field(default=None, ge=1, le=1440)
+    password_reset_minutes: int | None = Field(default=None, ge=5, le=1440)
+    reason: str = Field(min_length=5, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_reason(self):
+        self.reason = self.reason.strip()
+        if len(self.reason) < 5:
+            raise ValueError("A meaningful reason is required.")
+        return self
+
+
+@router.patch("/settings")
+async def update_control_plane_settings(
+    payload: SecuritySettingsUpdateRequest,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+    context: ControlRequestContext = Depends(_platform_settings_manage),
+):
+    response.headers["Cache-Control"] = "no-store"
+
+    changes = payload.model_dump(
+        exclude={"reason"},
+        exclude_none=True,
+    )
+    if not changes:
+        raise HTTPException(
+            status_code=422,
+            detail="At least one setting must be provided.",
+        )
+
+    try:
+        effective = await update_security_settings(
+            db,
+            changes=changes,
+            reason=payload.reason,
+            actor_id=context.staff.id,
+            correlation_id=context.correlation_id,
+        )
+        await db.commit()
+    except SecuritySettingsError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.message,
+        ) from exc
+    except Exception:
+        await db.rollback()
+        raise
+
+    return _serialize_control_plane_settings(effective)
 
 
 class CustomerActionRequest(BaseModel):
@@ -1046,6 +1519,34 @@ class CreditAdjustmentRequest(BaseModel):
     reason: str = Field(min_length=5, max_length=500)
 
 
+_IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
+
+
+def _normalize_idempotency_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+
+    clean = value.strip()
+    if not _IDEMPOTENCY_KEY_PATTERN.fullmatch(clean):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Idempotency-Key must be 8-128 characters and contain only "
+                "letters, digits, dot, underscore, colon, or hyphen."
+            ),
+        )
+    return clean
+
+
+def _credit_adjustment_response(entry: CreditLedgerEntry) -> dict:
+    return {
+        "workspace_id": entry.workspace_id,
+        "entry_id": entry.id,
+        "delta": entry.amount,
+        "balance_after": entry.balance_after,
+    }
+
+
 @router.get("/billing/overview")
 async def get_control_plane_billing_overview(
     response: Response,
@@ -1266,6 +1767,10 @@ async def adjust_workspace_credits(
     workspace_id: str,
     payload: CreditAdjustmentRequest,
     response: Response,
+    idempotency_key: str | None = Header(
+        default=None,
+        alias="Idempotency-Key",
+    ),
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(
         require_permission(
@@ -1287,10 +1792,43 @@ async def adjust_workspace_credits(
     if len(reason_text) < 5:
         raise HTTPException(status_code=422, detail="A meaningful reason is required.")
 
+    clean_idempotency_key = _normalize_idempotency_key(idempotency_key)
+
     repo = BillingRepository(db)
     workspace = await repo.lock_workspace(workspace_id)
     if workspace is None:
         raise HTTPException(status_code=404, detail="Workspace not found.")
+
+    def matching_entry(existing: CreditLedgerEntry) -> bool:
+        return (
+            existing.amount == payload.delta
+            and existing.description == reason_text
+            and existing.reference == f"adm:{context.staff.id}"
+        )
+
+    if clean_idempotency_key:
+        existing = (
+            await db.execute(
+                select(CreditLedgerEntry)
+                .where(
+                    CreditLedgerEntry.workspace_id == workspace_id,
+                    CreditLedgerEntry.idempotency_key == clean_idempotency_key,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+
+        if existing is not None:
+            if not matching_entry(existing):
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "Idempotency-Key was already used with a different "
+                        "credit adjustment."
+                    ),
+                )
+            response.headers["Idempotent-Replayed"] = "true"
+            return _credit_adjustment_response(existing)
 
     current_balance = await repo.get_credit_balance(workspace_id)
     new_balance = current_balance + payload.delta
@@ -1307,6 +1845,7 @@ async def adjust_workspace_credits(
         reason="admin_adjustment",
         description=reason_text,
         reference=f"adm:{context.staff.id}",
+        idempotency_key=clean_idempotency_key,
     )
     db.add(entry)
     await db.flush()
@@ -1322,16 +1861,34 @@ async def adjust_workspace_credits(
             "delta": payload.delta,
             "balance_after": new_balance,
             "entry_id": entry.id,
+            "idempotency_key": clean_idempotency_key,
         },
         correlation_id=context.correlation_id,
     )
-    await db.commit()
-    return {
-        "workspace_id": workspace_id,
-        "entry_id": entry.id,
-        "delta": payload.delta,
-        "balance_after": new_balance,
-    }
+
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+
+        if clean_idempotency_key:
+            existing = (
+                await db.execute(
+                    select(CreditLedgerEntry).where(
+                        CreditLedgerEntry.workspace_id == workspace_id,
+                        CreditLedgerEntry.idempotency_key
+                        == clean_idempotency_key,
+                    )
+                )
+            ).scalar_one_or_none()
+
+            if existing is not None and matching_entry(existing):
+                response.headers["Idempotent-Replayed"] = "true"
+                return _credit_adjustment_response(existing)
+
+        raise
+
+    return _credit_adjustment_response(entry)
 
 
 class SecurityIncidentCreateRequest(BaseModel):

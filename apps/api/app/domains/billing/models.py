@@ -105,6 +105,7 @@ class CreditLedgerEntry(Base):
     )  # pack_purchase, send_deduction, send_refund, initial_grant
     description = Column(String, nullable=True)
     reference = Column(String, nullable=True, index=True)
+    idempotency_key = Column(String(128), nullable=True)
 
     created_at = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -114,6 +115,11 @@ class CreditLedgerEntry(Base):
 
     __table_args__ = (
         Index("ix_credit_ledger_workspace_created", "workspace_id", "created_at"),
+        UniqueConstraint(
+            "workspace_id",
+            "idempotency_key",
+            name="uq_credit_ledger_workspace_idempotency",
+        ),
     )
 
 

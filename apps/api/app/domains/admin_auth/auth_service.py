@@ -31,6 +31,10 @@ from app.domains.admin_auth.email import (
     enqueue_admin_password_reset,
 )
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
+from app.domains.admin_auth.security_settings import (
+    DEFAULT_SECURITY_SETTINGS,
+    get_effective_security_settings,
+)
 from app.domains.admin_auth.service import AdminAuthError, AdminUserService
 
 
@@ -38,11 +42,11 @@ class AdminAuthenticationService:
     INVITATION_HOURS = 24
     ACTIVATION_MINUTES = 30
     LOGIN_MFA_MINUTES = 5
-    PASSWORD_RESET_MINUTES = 30
+    PASSWORD_RESET_MINUTES = DEFAULT_SECURITY_SETTINGS["password_reset_minutes"]
     MFA_REENROLL_MINUTES = 30
-    SESSION_HOURS = 8
-    MAX_PASSWORD_FAILURES = 5
-    PASSWORD_LOCK_MINUTES = 15
+    SESSION_HOURS = DEFAULT_SECURITY_SETTINGS["session_hours"]
+    MAX_PASSWORD_FAILURES = DEFAULT_SECURITY_SETTINGS["max_password_failures"]
+    PASSWORD_LOCK_MINUTES = DEFAULT_SECURITY_SETTINGS["password_lock_minutes"]
     RECOVERY_CODE_COUNT = 10
 
     def __init__(self, db: AsyncSession):
@@ -196,7 +200,9 @@ class AdminAuthenticationService:
         mfa.verified_at = now
         admin.status = AdminUserStatus.ACTIVE
         admin.activated_at = now
-        raw_session = self._create_session(admin.id, now, ip_address, user_agent)
+        raw_session = await self._create_session(
+            admin.id, now, ip_address, user_agent
+        )
         await record_admin_auth_event(
             self.db,
             action="admin.auth.activation_completed",
@@ -254,10 +260,14 @@ class AdminAuthenticationService:
             )
             raise AdminAuthError("Email or password is incorrect.", 401)
 
+        security_settings = await get_effective_security_settings(self.db)
+
         if not verify_password(password, credential.password_hash):
             credential.failed_attempts += 1
-            if credential.failed_attempts >= self.MAX_PASSWORD_FAILURES:
-                credential.locked_until = now + timedelta(minutes=self.PASSWORD_LOCK_MINUTES)
+            if credential.failed_attempts >= security_settings["max_password_failures"]:
+                credential.locked_until = now + timedelta(
+                    minutes=security_settings["password_lock_minutes"]
+                )
                 credential.failed_attempts = 0
             await self._record_login_failure(
                 target_id=admin.id,
@@ -336,7 +346,9 @@ class AdminAuthenticationService:
         challenge.consumed_at = now
         if counter is not None:
             mfa.last_counter = counter
-        raw_session = self._create_session(admin.id, now, ip_address, user_agent)
+        raw_session = await self._create_session(
+            admin.id, now, ip_address, user_agent
+        )
         await record_admin_auth_event(
             self.db,
             action="admin.auth.login_succeeded",
@@ -407,6 +419,7 @@ class AdminAuthenticationService:
     ) -> None:
         now = datetime.now(UTC)
         raw_token = new_token()
+        security_settings = await get_effective_security_settings(self.db)
 
         await self.db.execute(
             update(AdminAuthChallenge)
@@ -423,7 +436,9 @@ class AdminAuthenticationService:
             admin_user_id=admin.id,
             challenge_type="password_reset",
             token_hash=token_hash(raw_token),
-            expires_at=now + timedelta(minutes=self.PASSWORD_RESET_MINUTES),
+            expires_at=now + timedelta(
+                minutes=security_settings["password_reset_minutes"]
+            ),
         )
         self.db.add(challenge)
         await self.db.flush()
@@ -438,7 +453,7 @@ class AdminAuthenticationService:
             recipient=admin.email,
             full_name=admin.full_name,
             reset_url=reset_url,
-            expires_in_minutes=self.PASSWORD_RESET_MINUTES,
+            expires_in_minutes=security_settings["password_reset_minutes"],
         )
         await record_admin_auth_event(
             self.db,
@@ -517,10 +532,13 @@ class AdminAuthenticationService:
             raise AdminAuthError("Staff authentication is unavailable.", 409)
 
         credential = await self._lock_credential(admin.id)
+        security_settings = await get_effective_security_settings(self.db)
         if not verify_password(current_password, credential.password_hash):
             credential.failed_attempts += 1
-            if credential.failed_attempts >= self.MAX_PASSWORD_FAILURES:
-                credential.locked_until = now + timedelta(minutes=self.PASSWORD_LOCK_MINUTES)
+            if credential.failed_attempts >= security_settings["max_password_failures"]:
+                credential.locked_until = now + timedelta(
+                    minutes=security_settings["password_lock_minutes"]
+                )
                 credential.failed_attempts = 0
             await record_admin_auth_event(
                 self.db,
@@ -595,10 +613,13 @@ class AdminAuthenticationService:
             raise AdminAuthError("Staff authentication is unavailable.", 409)
 
         credential = await self._lock_credential(admin.id)
+        security_settings = await get_effective_security_settings(self.db)
         if not verify_password(password, credential.password_hash):
             credential.failed_attempts += 1
-            if credential.failed_attempts >= self.MAX_PASSWORD_FAILURES:
-                credential.locked_until = now + timedelta(minutes=self.PASSWORD_LOCK_MINUTES)
+            if credential.failed_attempts >= security_settings["max_password_failures"]:
+                credential.locked_until = now + timedelta(
+                    minutes=security_settings["password_lock_minutes"]
+                )
                 credential.failed_attempts = 0
             await record_admin_auth_event(
                 self.db,
@@ -905,15 +926,18 @@ class AdminAuthenticationService:
             )
             await self.db.commit()
 
-    def _create_session(
+    async def _create_session(
         self, admin_user_id: str, now: datetime, ip_address: str | None, user_agent: str | None
     ) -> str:
+        security_settings = await get_effective_security_settings(self.db)
         raw_token = new_token()
         self.db.add(
             AdminSession(
                 id=token_hash(raw_token),
                 admin_user_id=admin_user_id,
-                expires_at=now + timedelta(hours=self.SESSION_HOURS),
+                expires_at=now + timedelta(
+                    hours=security_settings["session_hours"]
+                ),
                 mfa_verified_at=now,
                 ip_address=ip_address[:64] if ip_address else None,
                 user_agent=user_agent[:500] if user_agent else None,

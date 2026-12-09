@@ -132,8 +132,8 @@ def test_every_control_plane_route_declares_registered_permission():
     routes = _canonical_routes()
 
     assert (
-        len(routes) == 50
-    ), f"Expected 50 canonical Control Plane routes, discovered {len(routes)}."
+        len(routes) == 56
+    ), f"Expected 56 canonical Control Plane routes, discovered {len(routes)}."
 
     unprotected = []
     unknown_permissions = []
@@ -186,8 +186,8 @@ def test_control_plane_compatibility_mount_matches_canonical_route_inventory():
     }
 
     assert (
-        len(canonical) == 41
-    ), f"Expected 41 canonical compatibility routes, found {len(canonical)}."
+        len(canonical) == 47
+    ), f"Expected 47 canonical compatibility routes, found {len(canonical)}."
     assert (
         canonical == compatibility
     ), "Compatibility route inventory differs from canonical route inventory."
