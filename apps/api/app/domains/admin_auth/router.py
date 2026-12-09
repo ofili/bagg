@@ -33,8 +33,10 @@ from app.domains.admin_auth.schemas import (
     InvitationAcceptRequest,
 )
 from app.domains.admin_auth.service import AdminAuthError
+from app.domains.admin_auth.step_up import router as step_up_router
 
 router = APIRouter(prefix="/control/v1/auth", tags=["Control Plane Auth"])
+router.include_router(step_up_router)
 COOKIE_SECURE = settings.is_production
 COOKIE_MAX_AGE = 8 * 60 * 60
 
@@ -48,13 +50,13 @@ def _principal(admin) -> AdminPrincipalResponse:
 
 
 def _current_session_token(request: Request) -> str:
-    token = get_admin_session_token(request)
-    if not token:
+    if token := get_admin_session_token(request):
+        return token
+    else:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Staff authentication required.",
         )
-    return token
 
 
 def _no_store(response: Response) -> None:

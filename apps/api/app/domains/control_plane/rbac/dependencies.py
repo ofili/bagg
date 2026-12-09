@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -6,6 +7,7 @@ from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.domains.audit.service import record_platform_audit_event
 from app.domains.control_plane.context import (
     ControlRequestContext,
     get_control_request_context,
@@ -15,6 +17,67 @@ from app.domains.control_plane.rbac.permissions import (
 )
 from app.domains.control_plane.rbac.repository import RBACRepository
 
+# Explicit allowlist: authorization denials for these operations are
+# security-significant and must be retained in the platform audit trail.
+_HIGH_RISK_PERMISSIONS = frozenset(
+    {
+        "customers.suspend",
+        "customers.reinstate",
+        "workspaces.manage",
+        "entitlements.grant",
+        "entitlements.revoke",
+        "billing.credits.adjust",
+        "attachments.quarantine",
+        "communications.retry",
+        "automation.jobs.retry",
+        "security.incidents.assign",
+        "security.sessions.revoke",
+        "security.accounts.suspend",
+        "staff.roles.manage",
+        "staff.accounts.manage",
+        "platform.settings.manage",
+    }
+)
+
+async def _audit_denied_high_risk_operation(
+    db: AsyncSession,
+    *,
+    request: Request,
+    context: ControlRequestContext,
+    permission_key: str,
+    scope_type: str,
+    scope_id: str | None,
+) -> None:
+    """Persist a high-risk authorization denial before returning 403.
+
+    This commits the audit event independently of the rejected operation.
+    The permission dependency executes before the endpoint handler, so no
+    protected business mutation has been performed at this point.
+    """
+    route = request.scope.get("route")
+    route_template = getattr(route, "path", request.url.path)
+
+    await record_platform_audit_event(
+        db,
+        actor_type="admin",
+        actor_id=context.staff.id,
+        action="control_plane.authorization.denied",
+        target_type="permission",
+        target_id=permission_key,
+        outcome="denied",
+        reason="Staff member lacks the required permission.",
+        metadata={
+            "http_method": request.method,
+            "route": route_template,
+            "scope_type": scope_type,
+            "scope_id": scope_id,
+        },
+        correlation_id=context.correlation_id,
+    )
+
+    # get_db rolls back when the subsequent HTTPException propagates.
+    # Commit here so the denial evidence survives that rollback.
+    await db.commit()
 
 def require_permission(
     permission_key: str,
@@ -29,7 +92,6 @@ def require_permission(
 
     A missing or invalid scope fails closed.
     """
-
     if not is_registered_permission(permission_key):
         raise RuntimeError(
             f"Cannot enforce unregistered permission: {permission_key}",
@@ -71,6 +133,16 @@ def require_permission(
         )
 
         if not allowed:
+            if permission_key in _HIGH_RISK_PERMISSIONS:
+                await _audit_denied_high_risk_operation(
+                    db,
+                    request=request,
+                    context=context,
+                    permission_key=permission_key,
+                    scope_type=scope_type,
+                    scope_id=scope_id,
+                )
+
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient permissions.",
