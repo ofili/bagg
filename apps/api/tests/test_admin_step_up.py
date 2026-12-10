@@ -282,3 +282,166 @@ async def test_step_up_recovery_code_cannot_be_used_as_authenticator_proof():
                 challenge_token=challenge,
                 code="recovery-code-value",
             )
+
+
+@pytest.mark.asyncio
+async def test_step_up_challenge_expiry_is_enforced():
+    admin_id, raw_session, secret = await _staff_with_session()
+    session_id = token_hash(raw_session)
+
+    async with AsyncSessionLocal() as db:
+        admin = await _admin(db, admin_id)
+        service = AdminStepUpService(db)
+
+        challenge_token = await service.start_challenge(
+            admin_user=admin,
+            session_id=session_id,
+            purpose="customers.suspend",
+        )
+
+        challenge = await db.scalar(
+            select(AdminAuthChallenge)
+            .where(
+                AdminAuthChallenge.admin_user_id == admin_id,
+                AdminAuthChallenge.challenge_type == STEP_UP_CHALLENGE_TYPE,
+            )
+            .order_by(AdminAuthChallenge.created_at.desc())
+        )
+        assert challenge is not None
+        challenge.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await db.commit()
+
+        with pytest.raises(AdminAuthError):
+            await service.verify_challenge(
+                admin_user=admin,
+                session_id=session_id,
+                purpose="customers.suspend",
+                challenge_token=challenge_token,
+                code=totp_code(secret, totp_counter() + 1),
+            )
+
+
+@pytest.mark.asyncio
+async def test_step_up_challenge_attempt_limit_revokes_challenge():
+    admin_id, raw_session, _ = await _staff_with_session()
+    session_id = token_hash(raw_session)
+
+    async with AsyncSessionLocal() as db:
+        admin = await _admin(db, admin_id)
+        service = AdminStepUpService(db)
+
+        challenge_token = await service.start_challenge(
+            admin_user=admin,
+            session_id=session_id,
+            purpose="customers.suspend",
+        )
+
+        for _ in range(5):
+            with pytest.raises(AdminAuthError):
+                await service.verify_challenge(
+                    admin_user=admin,
+                    session_id=session_id,
+                    purpose="customers.suspend",
+                    challenge_token=challenge_token,
+                    code="x",
+                )
+
+        challenge = await db.scalar(
+            select(AdminAuthChallenge)
+            .where(
+                AdminAuthChallenge.admin_user_id == admin_id,
+                AdminAuthChallenge.challenge_type == STEP_UP_CHALLENGE_TYPE,
+            )
+            .order_by(AdminAuthChallenge.created_at.desc())
+        )
+        assert challenge is not None
+        assert challenge.attempts == 5
+        assert challenge.revoked_at is not None
+
+
+@pytest.mark.asyncio
+async def test_step_up_proof_expiry_is_enforced():
+    admin_id, raw_session, secret = await _staff_with_session()
+    session_id = token_hash(raw_session)
+
+    async with AsyncSessionLocal() as db:
+        admin = await _admin(db, admin_id)
+        service = AdminStepUpService(db)
+
+        challenge_token = await service.start_challenge(
+            admin_user=admin,
+            session_id=session_id,
+            purpose="customers.suspend",
+        )
+        proof = await service.verify_challenge(
+            admin_user=admin,
+            session_id=session_id,
+            purpose="customers.suspend",
+            challenge_token=challenge_token,
+            code=totp_code(secret, totp_counter() + 1),
+        )
+
+        proof_row = await db.scalar(
+            select(AdminAuthChallenge)
+            .where(
+                AdminAuthChallenge.admin_user_id == admin_id,
+                AdminAuthChallenge.challenge_type == STEP_UP_PROOF_TYPE,
+            )
+            .order_by(AdminAuthChallenge.created_at.desc())
+        )
+        assert proof_row is not None
+        proof_row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await db.commit()
+
+        with pytest.raises(AdminAuthError):
+            await service.consume_proof(
+                admin_user_id=admin_id,
+                session_id=session_id,
+                purpose="customers.suspend",
+                proof_token=proof,
+            )
+
+
+@pytest.mark.asyncio
+async def test_step_up_proof_consumption_rolls_back_with_failed_command():
+    admin_id, raw_session, secret = await _staff_with_session()
+    session_id = token_hash(raw_session)
+
+    async with AsyncSessionLocal() as db:
+        admin = await _admin(db, admin_id)
+        service = AdminStepUpService(db)
+
+        challenge_token = await service.start_challenge(
+            admin_user=admin,
+            session_id=session_id,
+            purpose="customers.suspend",
+        )
+        proof = await service.verify_challenge(
+            admin_user=admin,
+            session_id=session_id,
+            purpose="customers.suspend",
+            challenge_token=challenge_token,
+            code=totp_code(secret, totp_counter() + 1),
+        )
+
+        await service.consume_proof(
+            admin_user_id=admin_id,
+            session_id=session_id,
+            purpose="customers.suspend",
+            proof_token=proof,
+        )
+
+        # Simulate a protected command failing before its transaction commits.
+        await db.rollback()
+
+    async with AsyncSessionLocal() as db:
+        service = AdminStepUpService(db)
+
+        # The rollback must leave the proof available for a legitimate retry.
+        await service.consume_proof(
+            admin_user_id=admin_id,
+            session_id=session_id,
+            purpose="customers.suspend",
+            proof_token=proof,
+        )
+        await db.commit()

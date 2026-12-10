@@ -52,6 +52,13 @@ STEP_UP_PURPOSES = frozenset(
         "security.accounts.suspend",
         "attachments.content.access",
         "integrations.credentials.rotate",
+        "security.accounts.reinstate",
+        "security.accounts.disable",
+        "staff.accounts.invite",
+        "staff.accounts.invitation.resend",
+        "staff.accounts.reset",
+        "staff.credentials.reset",
+        "staff.credentials.unlock",
     }
 )
 
