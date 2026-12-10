@@ -12,7 +12,10 @@ from sqlalchemy import func, select
 
 from app.core.database import AsyncSessionLocal
 from app.domains.admin_auth import staff_router
-from app.domains.admin_auth.auth_models import AdminMfaCredential
+from app.domains.admin_auth.auth_models import (
+    AdminAuthChallenge,
+    AdminMfaCredential,
+)
 from app.domains.admin_auth.crypto import (
     encrypt_mfa_secret,
     new_totp_secret,
@@ -21,6 +24,7 @@ from app.domains.admin_auth.crypto import (
 )
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
 from app.domains.audit.models import PlatformAuditEvent
+from app.integrations.email_models import EmailOutbox
 from app.main import app
 from tests.helpers import authenticate_staff
 
@@ -171,8 +175,10 @@ async def test_failed_invite_audit_write_leaves_no_partial_staff_identity():
 
         assert failed.status_code == 500, failed.text
 
-        # Provisioning, role assignment, the invitation challenge, and the
-        # outbox row must all roll back with the failed route audit event.
+        # Provisioning, role assignment, the invitation challenge, the outbox
+        # row, and both audit events must roll back with the failed route
+        # audit event. The outbox is checked by message type because its
+        # aggregate_id is not a foreign key to the invitation challenge.
         async with AsyncSessionLocal() as db:
             identity_count = await db.scalar(
                 select(func.count(AdminUser.id)).where(
@@ -181,12 +187,33 @@ async def test_failed_invite_audit_write_leaves_no_partial_staff_identity():
             )
             assert identity_count == 0
 
-            audit_count = await db.scalar(
+            issued_count = await db.scalar(
+                select(func.count(PlatformAuditEvent.id)).where(
+                    PlatformAuditEvent.action == "admin.staff.invitation_issued"
+                )
+            )
+            assert issued_count == 0
+
+            invited_count = await db.scalar(
                 select(func.count(PlatformAuditEvent.id)).where(
                     PlatformAuditEvent.action == "admin.staff.invited"
                 )
             )
-            assert audit_count == 0
+            assert invited_count == 0
+
+            challenge_count = await db.scalar(
+                select(func.count(AdminAuthChallenge.id)).where(
+                    AdminAuthChallenge.challenge_type == "invitation"
+                )
+            )
+            assert challenge_count == 0
+
+            outbox_count = await db.scalar(
+                select(func.count(EmailOutbox.id)).where(
+                    EmailOutbox.message_type == "admin_invitation"
+                )
+            )
+            assert outbox_count == 0
 
         retry = await client.post(
             "/control/v1/staff/accounts/invite",
@@ -197,10 +224,43 @@ async def test_failed_invite_audit_write_leaves_no_partial_staff_identity():
         assert retry.json()["email"] == invited_email
 
         async with AsyncSessionLocal() as db:
-            audit_count = await db.scalar(
-                select(func.count(PlatformAuditEvent.id)).where(
-                    PlatformAuditEvent.action == "admin.staff.invited",
-                    PlatformAuditEvent.target_id == retry.json()["id"],
+            invited_admin_id = retry.json()["id"]
+
+            identity_count = await db.scalar(
+                select(func.count(AdminUser.id)).where(
+                    AdminUser.id == invited_admin_id
                 )
             )
-            assert audit_count == 1
+            assert identity_count == 1
+
+            issued_count = await db.scalar(
+                select(func.count(PlatformAuditEvent.id)).where(
+                    PlatformAuditEvent.action == "admin.staff.invitation_issued",
+                    PlatformAuditEvent.target_id == invited_admin_id,
+                )
+            )
+            assert issued_count == 1
+
+            invited_count = await db.scalar(
+                select(func.count(PlatformAuditEvent.id)).where(
+                    PlatformAuditEvent.action == "admin.staff.invited",
+                    PlatformAuditEvent.target_id == invited_admin_id,
+                )
+            )
+            assert invited_count == 1
+
+            challenge = await db.scalar(
+                select(AdminAuthChallenge).where(
+                    AdminAuthChallenge.admin_user_id == invited_admin_id,
+                    AdminAuthChallenge.challenge_type == "invitation",
+                )
+            )
+            assert challenge is not None
+
+            outbox_count = await db.scalar(
+                select(func.count(EmailOutbox.id)).where(
+                    EmailOutbox.message_type == "admin_invitation",
+                    EmailOutbox.aggregate_id == challenge.id,
+                )
+            )
+            assert outbox_count == 1
