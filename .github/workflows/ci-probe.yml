@@ -1,0 +1,9 @@
+name: CI Probe
+on:
+  pull_request:
+    branches: [dev]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "workflow scheduling works"
