@@ -524,6 +524,7 @@ export default function QuotesPage() {
         tableClassName="min-w-[850px]"
         caption="Quotes table"
         getRowHref={(quote) => `/quotes/${quote.id}`}
+        rowLabel={(quote) => `Open ${quote.quote_number}`}
       />
 
       {table.data && (

@@ -167,6 +167,7 @@ export default function ContactsPage() {
       header: 'Contact',
       align: 'left',
       sortable: true,
+      linkToRow: true,
       render: (contact) => (
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-peach-chip text-ink">
@@ -384,6 +385,7 @@ export default function ContactsPage() {
           tableClassName="min-w-[800px]"
           caption="Contacts table"
           getRowHref={(contact) => `/clients/contacts/${encodeURIComponent(contact.id)}/edit`}
+          rowLabel={(contact) => `Edit ${contact.name}`}
         />
       </section>
     </PageContainer>

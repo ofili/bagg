@@ -251,6 +251,7 @@ export default function ReceiptsPage() {
         getRowHref={(receipt) =>
           `/receipts/${encodeURIComponent(receipt.id)}`
         }
+        rowLabel={(receipt) => `Open ${receipt.receipt_number}`}
       />
 
       {table.data && !table.error && (

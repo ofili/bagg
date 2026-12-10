@@ -372,6 +372,7 @@ export default function ClientsPage() {
       header: "Contact",
       align: "left",
       sortable: true,
+      linkToRow: true,
       render: (contact) => (
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-peach-chip text-ink">
@@ -1083,6 +1084,7 @@ export default function ClientsPage() {
             getRowHref={(contact) =>
               `/clients/contacts/${encodeURIComponent(contact.id)}/edit`
             }
+            rowLabel={(contact) => `Edit ${contact.name}`}
           />
         </section>
       )}
