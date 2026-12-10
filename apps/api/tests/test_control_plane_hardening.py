@@ -20,7 +20,7 @@ from app.domains.control_plane.rbac.models import (
 from app.domains.onboarding.models import OnboardingProgress
 from app.domains.workspaces.models import Workspace
 from app.main import app
-from tests.helpers import authenticate_staff
+from tests.helpers import authenticate_staff, create_step_up_proof
 
 
 async def create_customer(
@@ -184,6 +184,13 @@ async def test_security_settings_update_and_effective_session_ttl(db_session):
                 "max_password_failures": 7,
                 "reason": "Tightening staff authentication policy.",
             },
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    http,
+                    staff.id,
+                    "platform.settings.manage",
+                )
+            },
         )
         assert update_response.status_code == 200, update_response.text
         body = update_response.json()
@@ -200,6 +207,13 @@ async def test_security_settings_update_and_effective_session_ttl(db_session):
             json={
                 "session_hours": 0,
                 "reason": "Out of range setting.",
+            },
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    http,
+                    staff.id,
+                    "platform.settings.manage",
+                )
             },
         )
         assert invalid_response.status_code == 422
@@ -246,7 +260,7 @@ async def test_security_settings_denied_without_permission(db_session):
     staff_email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
 
     async with client() as http:
-        await authenticate_staff(
+        staff = await authenticate_staff(
             http,
             staff_email,
             role_key="operations",
@@ -258,6 +272,13 @@ async def test_security_settings_denied_without_permission(db_session):
             json={
                 "session_hours": 4,
                 "reason": "Unauthorized settings change.",
+            },
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    http,
+                    staff.id,
+                    "platform.settings.manage",
+                )
             },
         )
 
@@ -420,7 +441,7 @@ async def test_credit_adjustment_idempotency(db_session):
     staff_email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
 
     async with client() as http:
-        await authenticate_staff(
+        staff = await authenticate_staff(
             http,
             staff_email,
             role_key="platform_owner",
@@ -433,7 +454,14 @@ async def test_credit_adjustment_idempotency(db_session):
         first = await http.post(
             f"/control/v1/workspaces/{workspace.id}/credits/adjust",
             json=payload,
-            headers=headers,
+            headers={
+                **headers,
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    http,
+                    staff.id,
+                    "billing.credits.adjust",
+                ),
+            },
         )
         assert first.status_code == 200, first.text
         first_body = first.json()
@@ -443,7 +471,14 @@ async def test_credit_adjustment_idempotency(db_session):
         replay = await http.post(
             f"/control/v1/workspaces/{workspace.id}/credits/adjust",
             json=payload,
-            headers=headers,
+            headers={
+                **headers,
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    http,
+                    staff.id,
+                    "billing.credits.adjust",
+                ),
+            },
         )
         assert replay.status_code == 200, replay.text
         assert replay.headers["idempotent-replayed"] == "true"
@@ -453,14 +488,28 @@ async def test_credit_adjustment_idempotency(db_session):
         mismatch = await http.post(
             f"/control/v1/workspaces/{workspace.id}/credits/adjust",
             json={"delta": 500, "reason": "Different request."},
-            headers=headers,
+            headers={
+                **headers,
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    http,
+                    staff.id,
+                    "billing.credits.adjust",
+                ),
+            },
         )
         assert mismatch.status_code == 409
 
         invalid_key = await http.post(
             f"/control/v1/workspaces/{workspace.id}/credits/adjust",
             json=payload,
-            headers={"Idempotency-Key": "short"},
+            headers={
+                "Idempotency-Key": "short",
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    http,
+                    staff.id,
+                    "billing.credits.adjust",
+                ),
+            },
         )
         assert invalid_key.status_code == 422
 

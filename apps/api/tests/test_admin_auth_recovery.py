@@ -41,6 +41,7 @@ from app.domains.control_plane.rbac.service import (
 from app.integrations.email_models import EmailOutbox
 from app.integrations.email_outbox import decrypt_email_payload
 from app.main import app
+from tests.helpers import create_step_up_proof
 
 PASSWORD = "correct horse battery staple"
 NEW_PASSWORD = "a completely different strong password"
@@ -532,6 +533,13 @@ async def test_staff_invitation_and_permission_boundary():
                 "role_key": "support",
                 "reason": "Support team expansion.",
             },
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    owner.id,
+                    "staff.accounts.invite",
+                )
+            },
         )
 
         assert invited.status_code == 201
@@ -570,6 +578,13 @@ async def test_staff_suspend_reactivate_disable_and_self_guard():
         suspended = await client.post(
             f"/control/v1/staff/accounts/{member.id}/suspend",
             json={"reason": "Credential exposure under review."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    owner.id,
+                    "security.accounts.suspend",
+                )
+            },
         )
         assert suspended.status_code == 200
 
@@ -582,18 +597,39 @@ async def test_staff_suspend_reactivate_disable_and_self_guard():
         reactivated = await client.post(
             f"/control/v1/staff/accounts/{member.id}/reactivate",
             json={"reason": "Review complete."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    owner.id,
+                    "security.accounts.reinstate",
+                )
+            },
         )
         assert reactivated.status_code == 200
 
         disabled = await client.post(
             f"/control/v1/staff/accounts/{member.id}/disable",
             json={"reason": "Offboarding."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    owner.id,
+                    "security.accounts.disable",
+                )
+            },
         )
         assert disabled.status_code == 200
 
         self_suspend = await client.post(
             f"/control/v1/staff/accounts/{owner.id}/suspend",
             json={"reason": "Should be blocked."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    owner.id,
+                    "security.accounts.suspend",
+                )
+            },
         )
         assert self_suspend.status_code == 409
 
@@ -609,6 +645,13 @@ async def test_final_platform_owner_cannot_be_suspended():
         response = await client.post(
             f"/control/v1/staff/accounts/{owner.id}/suspend",
             json={"reason": "Hostile takeover attempt."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    admin.id,
+                    "security.accounts.suspend",
+                )
+            },
         )
 
     assert response.status_code == 409
@@ -645,6 +688,13 @@ async def test_resend_activation_resets_pending_activation_identity():
         response = await client.post(
             f"/control/v1/staff/accounts/{member.id}/invitation/resend",
             json={"reason": "Activation window expired."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    owner.id,
+                    "staff.accounts.invitation.resend",
+                )
+            },
         )
 
     assert response.status_code == 200

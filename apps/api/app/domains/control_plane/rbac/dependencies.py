@@ -39,6 +39,33 @@ _HIGH_RISK_PERMISSIONS = frozenset(
     }
 )
 
+def _canonical_route_template(request: Request) -> str:
+    """Return the full path template for the matched route.
+
+    FastAPI 0.152 exposes the innermost router's path in ``scope["route"]``,
+    so a route included under a prefix would otherwise be recorded without it
+    (and with the concrete path parameter values). Align the route's template
+    segments with the actual URL segments to recover the canonical template.
+    """
+    url_segments = request.url.path.split("/")
+    route = request.scope.get("route")
+    route_path = getattr(route, "path", None)
+
+    if not route_path:
+        return request.url.path
+
+    route_segments = route_path.split("/")
+    if len(url_segments) < len(route_segments):
+        return request.url.path
+
+    offset = len(url_segments) - len(route_segments)
+    for index, segment in enumerate(route_segments):
+        if segment.startswith("{") and segment.endswith("}"):
+            url_segments[offset + index] = segment
+
+    return "/".join(url_segments)
+
+
 async def _audit_denied_high_risk_operation(
     db: AsyncSession,
     *,
@@ -54,8 +81,7 @@ async def _audit_denied_high_risk_operation(
     The permission dependency executes before the endpoint handler, so no
     protected business mutation has been performed at this point.
     """
-    route = request.scope.get("route")
-    route_template = getattr(route, "path", request.url.path)
+    route_template = _canonical_route_template(request)
 
     await record_platform_audit_event(
         db,

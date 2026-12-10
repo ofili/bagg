@@ -5,7 +5,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.domains.admin_auth.models import AdminUserStatus
 from app.main import app
-from tests.helpers import authenticate_staff, login_code_for
+from tests.helpers import authenticate_staff, create_step_up_proof, login_code_for
 
 
 async def authenticate(
@@ -269,7 +269,7 @@ async def test_control_plane_entitlement_catalog_and_customer_lifecycle(db_sessi
         transport=ASGITransport(app=app),
         base_url="http://test",
     ) as client:
-        await authenticate_staff(client, email)
+        staff = await authenticate_staff(client, email)
 
         cat_res = await client.get("/control/v1/entitlements/catalog")
         assert cat_res.status_code == 200, cat_res.text
@@ -295,6 +295,13 @@ async def test_control_plane_entitlement_catalog_and_customer_lifecycle(db_sessi
         suspend_res = await client.post(
             f"/control/v1/customers/{customer.id}/suspend",
             json={"reason": "Fraud review intervention."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "customers.suspend",
+                )
+            },
         )
         assert suspend_res.status_code == 200, suspend_res.text
 
@@ -305,6 +312,13 @@ async def test_control_plane_entitlement_catalog_and_customer_lifecycle(db_sessi
         reinstate_res = await client.post(
             f"/control/v1/customers/{customer.id}/reinstate",
             json={"reason": "Verification completed."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "customers.reinstate",
+                )
+            },
         )
         assert reinstate_res.status_code == 200, reinstate_res.text
         after_reinstate = await client.get(f"/control/v1/customers/{customer.id}")
@@ -365,7 +379,7 @@ async def test_control_plane_billing_overview_and_credit_adjustment(db_session):
         transport=ASGITransport(app=app),
         base_url="http://test",
     ) as client:
-        await authenticate_staff(client, email)
+        staff = await authenticate_staff(client, email)
 
         overview_res = await client.get(
             "/control/v1/billing/overview",
@@ -379,6 +393,13 @@ async def test_control_plane_billing_overview_and_credit_adjustment(db_session):
         adjust_res = await client.post(
             f"/control/v1/workspaces/{workspace.id}/credits/adjust",
             json={"delta": 10, "reason": "Goodwill compensation."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "billing.credits.adjust",
+                )
+            },
         )
         assert adjust_res.status_code == 200, adjust_res.text
         assert adjust_res.json()["balance_after"] == 10
@@ -386,6 +407,13 @@ async def test_control_plane_billing_overview_and_credit_adjustment(db_session):
         overdraw_res = await client.post(
             f"/control/v1/workspaces/{workspace.id}/credits/adjust",
             json={"delta": -20, "reason": "Invalid overdraw."},
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "billing.credits.adjust",
+                )
+            },
         )
         assert overdraw_res.status_code == 409
 
@@ -472,6 +500,13 @@ async def test_control_plane_security_incidents_and_interventions(db_session):
                 "target_id": customer.id,
                 "reason": "Containment for credential stuffing.",
             },
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "security.sessions.revoke",
+                )
+            },
         )
         assert revoke_res.status_code == 200, revoke_res.text
 
@@ -482,6 +517,13 @@ async def test_control_plane_security_incidents_and_interventions(db_session):
                 "target_id": customer.id,
                 "reason": "Confirmed account compromise.",
             },
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "security.accounts.suspend",
+                )
+            },
         )
         assert suspend_res.status_code == 200, suspend_res.text
 
@@ -491,6 +533,13 @@ async def test_control_plane_security_incidents_and_interventions(db_session):
                 "target_type": "admin_user",
                 "target_id": staff.id,
                 "reason": "Should be blocked.",
+            },
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "security.accounts.suspend",
+                )
             },
         )
         assert self_suspend.status_code == 409
