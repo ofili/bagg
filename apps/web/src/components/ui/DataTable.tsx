@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ArrowUpDown,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/cn';
 
@@ -16,6 +17,13 @@ export type ColumnDef<TRow> = {
   sortable?: boolean;
   headerClassName?: string;
   cellClassName?: string;
+  /**
+   * Make this column's content a real link to the row (needs getRowHref), so
+   * the record can be opened in a new tab, copied, or announced as a link. The
+   * rest of the row still opens it on click. Use it on the column that names
+   * the record.
+   */
+  linkToRow?: boolean;
   render: (row: TRow) => React.ReactNode;
 };
 
@@ -34,6 +42,8 @@ type DataTableProps<TRow> = {
   tableClassName?: string;
   onRowClick?: (row: TRow) => void;
   getRowHref?: (row: TRow) => string;
+  /** Accessible name for a clickable row, such as "Open Monthly retainer". Defaults to "Open record". */
+  rowLabel?: (row: TRow) => string;
 };
 
 const alignClass = {
@@ -202,6 +212,7 @@ export function DataTable<TRow>({
   tableClassName,
   onRowClick,
   getRowHref,
+  rowLabel,
 }: DataTableProps<TRow>) {
   const router = useRouter();
   const isClickable = Boolean(onRowClick || getRowHref);
@@ -366,7 +377,7 @@ export function DataTable<TRow>({
                   key={getRowKey(row)}
                   tabIndex={isClickable ? 0 : undefined}
                   aria-label={
-                    isClickable ? 'Open record' : undefined
+                    isClickable ? (rowLabel?.(row) ?? 'Open record') : undefined
                   }
                   onClick={
                     isClickable
@@ -406,7 +417,16 @@ export function DataTable<TRow>({
                         column.cellClassName,
                       )}
                     >
-                      {column.render(row)}
+                      {column.linkToRow && getRowHref ? (
+                        <Link
+                          href={getRowHref(row)}
+                          className="block text-inherit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                        >
+                          {column.render(row)}
+                        </Link>
+                      ) : (
+                        column.render(row)
+                      )}
                     </td>
                   ))}
                 </tr>
@@ -422,7 +442,7 @@ export function DataTable<TRow>({
             key={getRowKey(row)}
             tabIndex={isClickable ? 0 : undefined}
             aria-label={
-              isClickable ? 'Open record' : undefined
+              isClickable ? (rowLabel?.(row) ?? 'Open record') : undefined
             }
             onClick={
               isClickable

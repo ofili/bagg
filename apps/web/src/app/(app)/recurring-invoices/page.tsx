@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Clock3, LoaderCircle, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 
 import { BagCharacter } from "@/components/brand";
 import { DocTabs } from "@/components/mobile/DocTabs";
@@ -11,10 +11,13 @@ import { formatDate } from "@/lib/date";
 import { cn } from "@/lib/cn";
 import {
   Alert,
+  DataTable,
   PageContainer,
   PageHeader,
   buttonStyles,
+  type ColumnDef,
 } from "@/components/ui";
+import { describeFrequency, scheduleTotals } from "@/lib/recurring-schedule";
 
 const API_BASE = "/api";
 
@@ -94,23 +97,21 @@ function statusColor(status: string) {
   }
 }
 
-function getScheduleNetPayable(schedule: RecurringSchedule): number {
-  const subtotal = schedule.items.reduce(
-    (sum, item) => sum + item.quantity * item.unit_price_minor,
-    0,
-  );
+function netPayableMinor(schedule: RecurringSchedule): number {
+  return scheduleTotals(schedule).netPayableMinor;
+}
 
-  const discountedSubtotal = Math.max(0, subtotal - schedule.discount_minor);
+type SortKey = "name" | "next_run_date" | "amount";
 
-  const tax = Math.round(
-    (discountedSubtotal * schedule.tax_rate_percent) / 100,
-  );
-
-  const withholdingTax = Math.round(
-    (discountedSubtotal * schedule.wht_rate_percent) / 100,
-  );
-
-  return Math.max(0, discountedSubtotal + tax - withholdingTax);
+/** Active schedules first, soonest invoice first: what is billing next. */
+function defaultOrder(a: RecurringSchedule, b: RecurringSchedule): number {
+  const aActive = a.status === "active" ? 0 : 1;
+  const bActive = b.status === "active" ? 0 : 1;
+  if (aActive !== bActive) return aActive - bActive;
+  if (a.next_run_date !== b.next_run_date) {
+    return a.next_run_date < b.next_run_date ? -1 : 1;
+  }
+  return a.name.localeCompare(b.name);
 }
 
 export default function RecurringInvoicesPage() {
@@ -118,6 +119,9 @@ export default function RecurringInvoicesPage() {
   const [clients, setClients] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const [sortBy, setSortBy] = useState<SortKey | undefined>(undefined);
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [selectedStatus, setSelectedStatus] = useState("");
 
   const [reloadKey, setReloadKey] = useState(0);
@@ -171,6 +175,11 @@ export default function RecurringInvoicesPage() {
 
         if (!cancelled) {
           setSchedules(schedulesData);
+          setTotal(
+            typeof schedulesPayload.total === "number"
+              ? schedulesPayload.total
+              : schedulesData.length,
+          );
           setClients(clientMap);
         }
       } catch (err: unknown) {
@@ -192,6 +201,156 @@ export default function RecurringInvoicesPage() {
       cancelled = true;
     };
   }, [selectedStatus, reloadKey]);
+
+  const sortedSchedules = useMemo(() => {
+    const rows = [...schedules];
+    if (!sortBy) return rows.sort(defaultOrder);
+
+    const direction = sortOrder === "asc" ? 1 : -1;
+    return rows.sort((a, b) => {
+      if (sortBy === "name") return direction * a.name.localeCompare(b.name);
+      if (sortBy === "amount") {
+        return direction * (netPayableMinor(a) - netPayableMinor(b));
+      }
+      // Only active schedules have a next invoice; the rest always sort last.
+      const aHas = a.status === "active";
+      const bHas = b.status === "active";
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      if (a.next_run_date === b.next_run_date) return 0;
+      return direction * (a.next_run_date < b.next_run_date ? -1 : 1);
+    });
+  }, [schedules, sortBy, sortOrder]);
+
+  function handleSort(key: string) {
+    const next = key as SortKey;
+    if (sortBy === next) {
+      setSortOrder((order) => (order === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(next);
+      setSortOrder("asc");
+    }
+  }
+
+  const clientName = (schedule: RecurringSchedule) =>
+    clients[schedule.client_id] || "Client";
+
+  const nextInvoice = (schedule: RecurringSchedule) =>
+    schedule.status === "active" ? (
+      formatDate(schedule.next_run_date)
+    ) : (
+      <span className="text-text-muted" aria-label="No next invoice">
+        —
+      </span>
+    );
+
+  const statusPill = (schedule: RecurringSchedule) => (
+    <span
+      className={cn(
+        "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-black uppercase tracking-wider",
+        statusColor(schedule.status),
+      )}
+    >
+      {schedule.status}
+    </span>
+  );
+
+  const columns: ColumnDef<RecurringSchedule>[] = [
+    {
+      key: "name",
+      header: "Schedule",
+      sortable: true,
+      linkToRow: true,
+      render: (schedule) => (
+        <>
+          <span className="block font-black text-ink">{schedule.name}</span>
+          <span className="block text-caption text-text-soft">
+            {clientName(schedule)}
+          </span>
+        </>
+      ),
+    },
+    {
+      key: "frequency",
+      header: "Repeats",
+      render: (schedule) => describeFrequency(schedule.frequency, schedule.interval),
+    },
+    {
+      key: "next_run_date",
+      header: "Next invoice",
+      sortable: true,
+      render: nextInvoice,
+    },
+    {
+      key: "amount",
+      header: "Per invoice",
+      align: "right",
+      sortable: true,
+      render: (schedule) => (
+        <Money
+          amountMinor={netPayableMinor(schedule)}
+          currency={schedule.currency}
+          className="font-black text-ink"
+        />
+      ),
+    },
+    { key: "status", header: "Status", render: statusPill },
+  ];
+
+  const renderMobileCard = (schedule: RecurringSchedule) => (
+    <div className="border-brut border-ink bg-surface p-4 shadow-brut-sm">
+      <div className="flex items-start justify-between gap-3">
+        <Link
+          href={`/recurring-invoices/${schedule.id}`}
+          className="min-w-0 font-black text-ink"
+        >
+          {schedule.name}
+        </Link>
+        {statusPill(schedule)}
+      </div>
+      <p className="mt-0.5 text-caption text-text-soft">
+        {clientName(schedule)} · {describeFrequency(schedule.frequency, schedule.interval)}
+      </p>
+      <div className="mt-3 flex items-end justify-between gap-3 border-t border-line pt-3">
+        <div>
+          <p className="text-caption text-text-soft">Next invoice</p>
+          <p className="font-bold text-ink">{nextInvoice(schedule)}</p>
+        </div>
+        <div className="text-right">
+          <Money
+            amountMinor={netPayableMinor(schedule)}
+            currency={schedule.currency}
+            className="text-title font-black text-ink"
+          />
+          <p className="text-caption text-text-muted">per invoice</p>
+        </div>
+      </div>
+    </div>
+  );
+
+  const emptyState = selectedStatus ? (
+    <p className="px-6 py-12 text-center text-body text-text-muted">
+      No {selectedStatus} schedules.
+    </p>
+  ) : (
+    <div className="p-12 text-center">
+      <BagCharacter size={80} mood="happy" className="mx-auto mb-4" decorative />
+      <h3 className="text-heading font-black text-ink">
+        No recurring schedules yet
+      </h3>
+      <p className="mx-auto mt-1 max-w-sm text-body text-text-soft">
+        Set up a recurring schedule once and Bagg will create drafts ready for
+        your review before each invoice date.
+      </p>
+      <div className="mt-6">
+        <Link
+          href="/recurring-invoices/new"
+          className={buttonStyles({ variant: "accent" })}
+        >
+          <Plus className="h-4 w-4" /> Create first schedule
+        </Link>
+      </div>
+    </div>
+  );
 
   return (
     <PageContainer width="list">
@@ -240,129 +399,46 @@ export default function RecurringInvoicesPage() {
         })}
       </div>
 
-      {/* Error state */}
-      {error && (
-        <Alert
-          variant="error"
-          action={
-            <button
-              type="button"
-              onClick={() => setReloadKey((k) => k + 1)}
-              className="font-bold underline underline-offset-4"
-            >
-              Retry
-            </button>
-          }
-        >
-          {error}
-        </Alert>
-      )}
-
-      {/* Content */}
-      {loading ? (
-        <div
-          role="status"
-          className="flex min-h-[300px] items-center justify-center gap-3 text-text-muted"
-        >
-          <LoaderCircle className="h-6 w-6 animate-spin motion-reduce:animate-none" />
-          <span>Loading recurring schedules...</span>
-        </div>
-      ) : error ? null : schedules.length === 0 ? (
-        <div className="border border-dashed border-line bg-surface p-12 text-center">
-          <BagCharacter
-            size={80}
-            mood="happy"
-            className="mx-auto mb-4"
-            decorative
-          />
-          <h3 className="text-heading font-black text-ink">
-            no recurring schedules yet
-          </h3>
-          <p className="mx-auto mt-1 max-w-sm text-body text-text-soft">
-            Set up a recurring schedule once and Bagg will create drafts ready
-            for your review before each invoice date.
-          </p>
-          <div className="mt-6">
-            <Link
-              href="/recurring-invoices/new"
-              className={buttonStyles({ variant: "accent" })}
-            >
-              <Plus className="h-4 w-4" /> Create first schedule
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {schedules.map((schedule) => {
-            const clientName = clients[schedule.client_id] || "Client";
-            const netPayableMinor = getScheduleNetPayable(schedule);
-
-            return (
-              <Link
-                key={schedule.id}
-                href={`/recurring-invoices/${schedule.id}`}
-                className="group flex flex-col justify-between gap-4 border-brut bg-surface p-5 shadow-brut-sm transition-transform hover:-translate-y-0.5 hover:shadow-brut sm:flex-row sm:items-center"
+      <div className="mt-5">
+        <DataTable
+          caption="Recurring invoice schedules"
+          columns={columns}
+          rows={sortedSchedules}
+          getRowKey={(schedule) => schedule.id}
+          getRowHref={(schedule) => `/recurring-invoices/${schedule.id}`}
+          rowLabel={(schedule) => `Open ${schedule.name}`}
+          loading={loading}
+          errorState={
+            error ? (
+              <Alert
+                variant="error"
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setReloadKey((k) => k + 1)}
+                    className="font-bold underline underline-offset-4"
+                  >
+                    Retry
+                  </button>
+                }
               >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-black text-ink group-hover:text-mango">
-                      {schedule.name}
-                    </span>
-                    <span
-                      className={cn(
-                        "rounded-full border px-2 py-0.5 text-[11px] font-black uppercase tracking-wider",
-                        statusColor(schedule.status),
-                      )}
-                    >
-                      {schedule.status}
-                    </span>
-                    <span className="rounded-full bg-surface-tint px-2 py-0.5 text-[11px] font-bold text-text-soft">
-                      {schedule.frequency}
-                    </span>
-                  </div>
-
-                  <p className="text-body text-text-soft">
-                    Client:{" "}
-                    <span className="font-bold text-ink">{clientName}</span>
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-4 text-caption text-text-muted">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock3 className="h-3.5 w-3.5" />
-                      Next run: {formatDate(schedule.next_run_date)}
-                    </span>
-                    <span>•</span>
-                    <span>Generated: {schedule.generated_count} invoices</span>
-                    <span>•</span>
-                    <span>
-                      Mode:{" "}
-                      {schedule.issue_mode === "auto_issue"
-                        ? "Auto-issue"
-                        : "Draft for review"}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between border-t border-line pt-3 sm:border-0 sm:pt-0 sm:text-right">
-                  <span className="text-caption text-text-soft sm:hidden">
-                    Schedule value
-                  </span>
-                  <div>
-                    <Money
-                      amountMinor={netPayableMinor}
-                      currency={schedule.currency}
-                      className="text-title font-black text-ink"
-                    />
-                    <p className="text-[12px] text-text-muted">
-                      net payable per cycle
-                    </p>
-                  </div>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      )}
+                {error}
+              </Alert>
+            ) : undefined
+          }
+          emptyState={emptyState}
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          onSort={handleSort}
+          renderMobileCard={renderMobileCard}
+        />
+        {!loading && !error && total > schedules.length && (
+          <p className="mt-3 text-caption text-text-soft">
+            Showing the first {schedules.length} of {total} schedules. Filter by
+            status to narrow them down.
+          </p>
+        )}
+      </div>
     </PageContainer>
   );
 }
