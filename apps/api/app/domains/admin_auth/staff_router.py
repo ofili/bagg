@@ -206,6 +206,7 @@ async def invite_staff_account(
             email=str(payload.email),
             full_name=payload.full_name,
             invited_by_admin_id=context.staff.id,
+            commit=False,
         )
         await assign_role(
             db,
@@ -216,10 +217,10 @@ async def invite_staff_account(
             allow_invited_target=True,
             correlation_id=context.correlation_id,
         )
-        await db.commit()
         await AdminAuthenticationService(db).issue_invitation(
             admin,
             actor_id=context.staff.id,
+            commit=False,
         )
     except (AdminAuthError, RBACError) as exc:
         await db.rollback()
@@ -254,13 +255,18 @@ async def resend_staff_invitation(
 
     try:
         if admin.status == AdminUserStatus.INVITED:
-            await auth_service.issue_invitation(admin, actor_id=context.staff.id)
+            await auth_service.issue_invitation(
+                admin,
+                actor_id=context.staff.id,
+                commit=False,
+            )
         elif admin.status == AdminUserStatus.PENDING_ACTIVATION:
-            await AdminUserService(db).reset_staff_account(admin.id)
+            await AdminUserService(db).reset_staff_account(admin.id, commit=False)
             await auth_service.issue_invitation(
                 admin,
                 actor_id=context.staff.id,
                 reissued=True,
+                commit=False,
             )
         else:
             raise HTTPException(
@@ -271,6 +277,7 @@ async def resend_staff_invitation(
                 ),
             )
     except AdminAuthError as exc:
+        await db.rollback()
         _raise_service_error(exc)
 
     await record_admin_auth_event(
@@ -308,8 +315,18 @@ async def reset_staff_account(
     admin = await _get_target(db, admin_user_id)
 
     try:
-        admin = await AdminUserService(db).reset_staff_account(admin.id)
+        admin = await AdminUserService(db).reset_staff_account(
+            admin.id,
+            commit=False,
+        )
+        await AdminAuthenticationService(db).issue_invitation(
+            admin,
+            actor_id=context.staff.id,
+            reissued=True,
+            commit=False,
+        )
     except AdminAuthError as exc:
+        await db.rollback()
         _raise_service_error(exc)
 
     await record_admin_auth_event(
@@ -322,15 +339,6 @@ async def reset_staff_account(
         correlation_id=context.correlation_id,
     )
     await db.commit()
-
-    try:
-        await AdminAuthenticationService(db).issue_invitation(
-            admin,
-            actor_id=context.staff.id,
-            reissued=True,
-        )
-    except AdminAuthError as exc:
-        _raise_service_error(exc)
 
     _no_store(response)
     return AdminAuthMessage(
@@ -371,7 +379,10 @@ async def unlock_staff_account(
     _step_up: ControlRequestContext = Depends(_staff_credentials_unlock_step_up),
 ):
     try:
-        admin = await AdminUserService(db).unlock_staff_user(admin_user_id)
+        admin = await AdminUserService(db).unlock_staff_user(
+            admin_user_id,
+            commit=False,
+        )
     except AdminAuthError as exc:
         _raise_service_error(exc)
 
@@ -408,7 +419,10 @@ async def suspend_staff_account(
     await ensure_not_final_platform_owner(db, admin_user_id)
 
     try:
-        admin = await AdminUserService(db).suspend_staff_user(admin_user_id)
+        admin = await AdminUserService(db).suspend_staff_user(
+            admin_user_id,
+            commit=False,
+        )
     except AdminAuthError as exc:
         _raise_service_error(exc)
 
@@ -437,7 +451,10 @@ async def reactivate_staff_account(
     _step_up: ControlRequestContext = Depends(_security_accounts_reinstate_step_up),
 ):
     try:
-        admin = await AdminUserService(db).reactivate_staff_user(admin_user_id)
+        admin = await AdminUserService(db).reactivate_staff_user(
+            admin_user_id,
+            commit=False,
+        )
     except AdminAuthError as exc:
         _raise_service_error(exc)
 
@@ -476,7 +493,10 @@ async def disable_staff_account(
     await ensure_not_final_platform_owner(db, admin_user_id)
 
     try:
-        admin = await AdminUserService(db).disable_staff_user(admin_user_id)
+        admin = await AdminUserService(db).disable_staff_user(
+            admin_user_id,
+            commit=False,
+        )
     except AdminAuthError as exc:
         _raise_service_error(exc)
 

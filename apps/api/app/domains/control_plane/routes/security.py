@@ -537,7 +537,10 @@ async def security_suspend_account(
         await ensure_not_final_platform_owner(db, target_id)
 
         try:
-            await AdminUserService(db).suspend_staff_user(target_id)
+            await AdminUserService(db).suspend_staff_user(
+                target_id,
+                commit=False,
+            )
         except AdminAuthError as exc:
             raise HTTPException(
                 status_code=exc.status_code,

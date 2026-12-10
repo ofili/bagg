@@ -58,7 +58,14 @@ class AdminAuthenticationService:
         *,
         actor_id: str | None = None,
         reissued: bool = False,
+        commit: bool = True,
     ) -> None:
+        """Issue an invitation challenge and queue its email.
+
+        Protected routes pass ``commit=False`` so identity provisioning, role
+        assignment, the invitation challenge, step-up proof consumption, and
+        the route audit event share one transaction.
+        """
         locked_result = await self.db.execute(
             select(AdminUser).where(AdminUser.id == admin_user.id).with_for_update()
         )
@@ -105,7 +112,10 @@ class AdminAuthenticationService:
             actor_type="admin" if actor_id else "system",
             metadata={"email": admin_user.email, "reissued": reissued},
         )
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
 
     async def accept_invitation(self, *, token: str, password: str) -> tuple[str, str, str, list[str]]:
         now = datetime.now(UTC)

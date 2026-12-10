@@ -1,10 +1,14 @@
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import func, select
 
+from app.core.database import AsyncSessionLocal
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
+from app.domains.admin_auth.service import AdminUserService
 from app.domains.control_plane.rbac.models import (
     AdminRole,
     AdminRoleAssignment,
@@ -16,6 +20,9 @@ from app.domains.control_plane.rbac.service import (
     bootstrap_platform_owner,
     revoke_role,
     seed_role_catalogue,
+)
+from app.domains.control_plane.services.staff_protection import (
+    ensure_not_final_platform_owner,
 )
 
 
@@ -545,3 +552,68 @@ async def test_bootstrap_same_owner_is_idempotent(db_session):
 
     assert len(assignments) == 1
     assert assignments[0].id == first_assignment.id
+
+
+@pytest.mark.asyncio
+async def test_concurrent_owner_suspensions_leave_one_active_owner(db_session):
+    """Two independent sessions must not both remove a Platform Owner."""
+    await seed_role_catalogue(db_session)
+
+    first_owner = await create_staff(db_session)
+    second_owner = await create_staff(db_session)
+
+    await bootstrap_platform_owner(
+        db_session,
+        target_admin_id=first_owner.id,
+    )
+    await db_session.flush()
+
+    await assign_role(
+        db_session,
+        target_admin_id=second_owner.id,
+        role_key="platform_owner",
+        assigned_by_admin_id=first_owner.id,
+        reason="Second owner for the concurrency regression.",
+    )
+    await db_session.commit()
+
+    async def suspend_owner(admin_user_id: str) -> str:
+        async with AsyncSessionLocal() as session:
+            try:
+                # The guard and the mutation share one transaction, mirroring
+                # the protected route boundary.
+                await ensure_not_final_platform_owner(session, admin_user_id)
+                await AdminUserService(session).suspend_staff_user(
+                    admin_user_id,
+                    commit=False,
+                )
+                await session.commit()
+            except HTTPException as exc:
+                await session.rollback()
+                return str(exc.status_code)
+            return "suspended"
+
+    outcomes = await asyncio.gather(
+        suspend_owner(first_owner.id),
+        suspend_owner(second_owner.id),
+    )
+
+    assert sorted(outcomes) == ["409", "suspended"]
+
+    async with AsyncSessionLocal() as session:
+        remaining_owners = await session.scalar(
+            select(func.count(func.distinct(AdminUser.id)))
+            .select_from(AdminRoleAssignment)
+            .join(AdminRole, AdminRole.id == AdminRoleAssignment.role_id)
+            .join(AdminUser, AdminUser.id == AdminRoleAssignment.admin_user_id)
+            .where(
+                AdminRole.key == "platform_owner",
+                AdminRole.is_active.is_(True),
+                AdminUser.status == AdminUserStatus.ACTIVE,
+                AdminRoleAssignment.scope_type == "platform",
+                AdminRoleAssignment.scope_id.is_(None),
+                AdminRoleAssignment.revoked_at.is_(None),
+            )
+        )
+
+    assert remaining_owners == 1
