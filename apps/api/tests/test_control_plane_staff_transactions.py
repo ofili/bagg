@@ -1,3 +1,4 @@
+
 """Transaction-boundary regressions for protected staff account commands."""
 
 from __future__ import annotations
@@ -105,8 +106,7 @@ async def test_failed_audit_write_rolls_back_suspension_and_restores_proof():
 
             audit_count = await db.scalar(
                 select(func.count(PlatformAuditEvent.id)).where(
-                    PlatformAuditEvent.action
-                    == "admin.security.account_suspended",
+                    PlatformAuditEvent.action == "admin.staff.suspended",
                     PlatformAuditEvent.target_id == target.id,
                 )
             )
@@ -124,6 +124,14 @@ async def test_failed_audit_write_rolls_back_suspension_and_restores_proof():
             target_row = await db.get(AdminUser, target.id)
             assert target_row is not None
             assert target_row.status == AdminUserStatus.SUSPENDED
+
+            audit_count = await db.scalar(
+                select(func.count(PlatformAuditEvent.id)).where(
+                    PlatformAuditEvent.action == "admin.staff.suspended",
+                    PlatformAuditEvent.target_id == target.id,
+                )
+            )
+            assert audit_count == 1
 
 
 @pytest.mark.asyncio
@@ -187,3 +195,12 @@ async def test_failed_invite_audit_write_leaves_no_partial_staff_identity():
         )
         assert retry.status_code == 201, retry.text
         assert retry.json()["email"] == invited_email
+
+        async with AsyncSessionLocal() as db:
+            audit_count = await db.scalar(
+                select(func.count(PlatformAuditEvent.id)).where(
+                    PlatformAuditEvent.action == "admin.staff.invited",
+                    PlatformAuditEvent.target_id == retry.json()["id"],
+                )
+            )
+            assert audit_count == 1
