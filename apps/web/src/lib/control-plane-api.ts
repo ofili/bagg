@@ -35,7 +35,9 @@ export async function controlPlaneRequest(
   }
 
   const headers = new Headers(options.headers);
-  headers.set('Accept', 'application/json');
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
 
   const response = await fetch(
     `${CONTROL_PLANE_API_BASE}${path}`,
@@ -76,20 +78,77 @@ export async function controlPlaneGetJson<T>(
 export async function controlPlanePostJson<T>(
   path: string,
   body?: unknown,
+  headers?: HeadersInit,
 ): Promise<T> {
-  const headers = new Headers();
+  const requestHeaders = new Headers(headers);
 
   if (body !== undefined) {
-    headers.set('Content-Type', 'application/json');
+    requestHeaders.set('Content-Type', 'application/json');
   }
 
   const response = await controlPlaneRequest(path, {
     method: 'POST',
-    headers,
+    headers: requestHeaders,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
   return (await response.json()) as T;
+}
+
+export async function controlPlanePatchJson<T>(
+  path: string,
+  body: unknown,
+): Promise<T> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+
+  const response = await controlPlaneRequest(path, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(body),
+  });
+
+  return (await response.json()) as T;
+}
+
+export type ControlPlaneListResponse<T> = {
+  data: T;
+  total: number | null;
+};
+
+export async function controlPlaneGetJsonWithTotal<T>(
+  path: string,
+  signal?: AbortSignal,
+): Promise<ControlPlaneListResponse<T>> {
+  const response = await controlPlaneRequest(path, {
+    method: 'GET',
+    signal,
+  });
+
+  const data = (await response.json()) as T;
+  const rawTotal = response.headers.get('X-Total-Count');
+  const parsedTotal = rawTotal === null ? Number.NaN : Number(rawTotal);
+
+  return {
+    data,
+    total: Number.isFinite(parsedTotal) ? parsedTotal : null,
+  };
+}
+
+export async function controlPlaneDownload(
+  path: string,
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await controlPlaneRequest(path, {
+    method: 'GET',
+    headers: { Accept: 'text/csv' },
+  });
+
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const filename = /filename="?([^";]+)"?/i.exec(disposition)?.[1];
+
+  return {
+    blob: await response.blob(),
+    filename: filename || 'control-plane-export.csv',
+  };
 }
 
 export async function controlPlaneDeleteJson<T>(

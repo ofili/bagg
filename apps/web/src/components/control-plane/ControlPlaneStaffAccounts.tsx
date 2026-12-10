@@ -60,6 +60,22 @@ type RoleOption = {
   key: string;
   name: string;
   description: string;
+  is_system: boolean;
+  permissions: string[];
+};
+
+type StaffAccess = {
+  roles: string[];
+  permissions: string[];
+  platform: {
+    roles: string[];
+    permissions: string[];
+  };
+  workspaces: Array<{
+    workspace_id: string;
+    roles: string[];
+    permissions: string[];
+  }>;
 };
 
 type RoleAssignment = {
@@ -152,6 +168,11 @@ export function ControlPlaneStaffAccounts() {
   const [notice, setNotice] = useState('');
   const [actionKey, setActionKey] = useState('');
   const [reason, setReason] = useState('');
+  const [accessByAccount, setAccessByAccount] = useState<
+    Record<string, StaffAccess>
+  >({});
+  const [accessLoading, setAccessLoading] = useState('');
+  const [accessError, setAccessError] = useState('');
 
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
@@ -179,7 +200,7 @@ export function ControlPlaneStaffAccounts() {
         const [roleList, assignmentList] = await Promise.all([
           controlPlaneGetJson<RoleOption[]>('/staff/roles'),
           controlPlaneGetJson<RoleAssignment[]>(
-            '/staff/roles/assignments',
+            '/staff/roles/assignments?active_only=true&limit=200',
           ),
         ]);
 
@@ -187,6 +208,14 @@ export function ControlPlaneStaffAccounts() {
           setRoles(roleList);
           setAssignments(assignmentList);
           setRolesAvailable(true);
+
+          if (roleList.length > 0) {
+            setInviteRole((current) =>
+              roleList.some((role) => role.key === current)
+                ? current
+                : roleList[0].key,
+            );
+          }
         }
       } catch {
         setRolesAvailable(false);
@@ -372,6 +401,48 @@ export function ControlPlaneStaffAccounts() {
     }
   }
 
+  async function toggleAccess(account: StaffAccount) {
+    setAccessError('');
+
+    if (accessByAccount[account.id]) {
+      setAccessByAccount((current) => {
+        const next = { ...current };
+        delete next[account.id];
+        return next;
+      });
+      return;
+    }
+
+    setAccessLoading(account.id);
+    try {
+      const result = await controlPlaneGetJson<{
+        access: StaffAccess;
+      }>(`/staff/roles/access/${account.id}`);
+
+      setAccessByAccount((current) => ({
+        ...current,
+        [account.id]: result.access,
+      }));
+    } catch (err) {
+      setAccessError(
+        readError(
+          err,
+          `We could not load effective access for ${account.email}.`,
+        ),
+      );
+    } finally {
+      setAccessLoading('');
+    }
+  }
+
+  const inviteRoleOptions =
+    roles.length > 0
+      ? roles.map((role) => ({
+          value: role.key,
+          label: role.name || role.key,
+        }))
+      : ROLE_OPTIONS;
+
   return (
     <PageContainer width="list">
       <PageHeader
@@ -396,6 +467,7 @@ export function ControlPlaneStaffAccounts() {
 
       {error && <Alert variant="error">{error}</Alert>}
       {notice && <Alert variant="success">{notice}</Alert>}
+      {accessError && <Alert variant="error">{accessError}</Alert>}
 
       <Card zone="calm" className="space-y-4">
         <div className="flex items-start gap-3">
@@ -449,7 +521,7 @@ export function ControlPlaneStaffAccounts() {
             <BaggSelect
               label="Role"
               value={inviteRole}
-              options={ROLE_OPTIONS}
+              options={inviteRoleOptions}
               onChange={setInviteRole}
               disabled={inviteBusy}
               required
@@ -663,6 +735,67 @@ export function ControlPlaneStaffAccounts() {
                           : ''}
                       </p>
                     </div>
+                  </div>
+
+                  <div className="mt-3 space-y-2">
+                    <button
+                      type="button"
+                      className="text-caption font-bold underline disabled:opacity-50"
+                      aria-expanded={Boolean(
+                        accessByAccount[account.id],
+                      )}
+                      disabled={accessLoading === account.id}
+                      onClick={() => void toggleAccess(account)}
+                    >
+                      {accessLoading === account.id
+                        ? 'Loading effective access…'
+                        : accessByAccount[account.id]
+                          ? 'Hide effective access'
+                          : 'View effective access'}
+                    </button>
+
+                    {accessByAccount[account.id] && (
+                      <div className="space-y-2 border-brut-thin border-ink bg-surface-tint p-3 text-caption">
+                        <p>
+                          <span className="font-bold">
+                            Platform roles:
+                          </span>{' '}
+                          {accessByAccount[account.id].platform.roles
+                            .length > 0
+                            ? accessByAccount[
+                                account.id
+                              ].platform.roles.join(', ')
+                            : 'None'}
+                        </p>
+                        <p>
+                          <span className="font-bold">
+                            Platform permissions:
+                          </span>{' '}
+                          {accessByAccount[account.id].platform
+                            .permissions.length > 0
+                            ? accessByAccount[
+                                account.id
+                              ].platform.permissions.join(', ')
+                            : 'None'}
+                        </p>
+                        <p>
+                          <span className="font-bold">
+                            Workspace grants:
+                          </span>{' '}
+                          {accessByAccount[account.id].workspaces
+                            .length > 0
+                            ? accessByAccount[
+                                account.id
+                              ].workspaces
+                                .map(
+                                  (grant) =>
+                                    `${grant.workspace_id} (${grant.roles.join(', ')})`,
+                                )
+                                .join('; ')
+                            : 'None'}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {!isSelf && (

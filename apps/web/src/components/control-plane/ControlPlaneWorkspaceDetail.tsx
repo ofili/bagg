@@ -14,6 +14,7 @@ import {
   BaggSelect,
   Button,
   Card,
+  EmailField,
   PageContainer,
   PageHeader,
   TextField,
@@ -102,6 +103,12 @@ type EntitlementOverride = {
   revocation_reason: string | null;
 };
 
+type ControlPlaneMe = {
+  access?: {
+    permissions?: string[];
+  };
+};
+
 function defaultExpiryInput(): string {
   const date = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
   return date.toISOString().slice(0, 16);
@@ -132,6 +139,16 @@ function formatValue(value: boolean | number | null): string {
   return String(value);
 }
 
+function newIdempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+
+  return `credit-${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 10)}`;
+}
+
 export function ControlPlaneWorkspaceDetail({
   workspaceId,
 }: {
@@ -148,9 +165,22 @@ export function ControlPlaneWorkspaceDetail({
   const [creditReason, setCreditReason] = useState('');
   const [creditBusy, setCreditBusy] = useState(false);
   const [creditError, setCreditError] = useState('');
+  const [creditIdempotencyKey, setCreditIdempotencyKey] = useState<
+    string | null
+  >(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [permissions, setPermissions] = useState<string[] | null>(null);
+
+  const [transferEmail, setTransferEmail] = useState('');
+  const [transferReason, setTransferReason] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferError, setTransferError] = useState('');
+
+  const [onboardingReason, setOnboardingReason] = useState('');
+  const [onboardingBusy, setOnboardingBusy] = useState(false);
+  const [onboardingError, setOnboardingError] = useState('');
 
   const [overrideKey, setOverrideKey] = useState(
     'invoices.recurring.enabled',
@@ -205,6 +235,31 @@ export function ControlPlaneWorkspaceDetail({
   useEffect(() => {
     void loadWorkspace();
   }, [loadWorkspace]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadPermissions() {
+      try {
+        const identity =
+          await controlPlaneGetJson<ControlPlaneMe>('/me');
+        if (!cancelled) {
+          setPermissions(identity.access?.permissions ?? []);
+        }
+      } catch {
+        // The API still enforces permission on every action.
+      }
+    }
+
+    void loadPermissions();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const canManageWorkspace =
+    permissions?.includes('workspaces.manage') ?? false;
 
   async function submitGrant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -270,14 +325,23 @@ export function ControlPlaneWorkspaceDetail({
     }
 
     setCreditBusy(true);
+    const idempotencyKey =
+      creditIdempotencyKey ?? newIdempotencyKey();
+    setCreditIdempotencyKey(idempotencyKey);
+
     try {
       const res = await controlPlanePostJson<{
         delta: number;
         balance_after: number;
-      }>(`/workspaces/${workspaceId}/credits/adjust`, {
-        delta,
-        reason: creditReason.trim(),
-      });
+      }>(
+        `/workspaces/${workspaceId}/credits/adjust`,
+        {
+          delta,
+          reason: creditReason.trim(),
+        },
+        { 'Idempotency-Key': idempotencyKey },
+      );
+      setCreditIdempotencyKey(null);
       setNotice(
         `Adjusted credits by ${res.delta > 0 ? `+${res.delta}` : res.delta}. New balance: ${res.balance_after}.`,
       );
@@ -291,6 +355,103 @@ export function ControlPlaneWorkspaceDetail({
       );
     } finally {
       setCreditBusy(false);
+    }
+  }
+
+  async function submitOwnershipTransfer(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+    if (transferBusy) return;
+
+    setTransferError('');
+    setNotice('');
+
+    if (transferReason.trim().length < 5) {
+      setTransferError(
+        'Enter a reason of at least 5 characters for the audit trail.',
+      );
+      return;
+    }
+
+    if (
+      !window.confirm(
+        `Transfer ownership of ${workspace?.business_name || workspaceId} to ${transferEmail.trim()}? The current owner loses ownership immediately.`,
+      )
+    ) {
+      return;
+    }
+
+    setTransferBusy(true);
+    try {
+      const result = await controlPlanePostJson<{
+        new_owner_id: string;
+      }>(`/workspaces/${workspaceId}/transfer-ownership`, {
+        target_email: transferEmail.trim(),
+        reason: transferReason.trim(),
+      });
+
+      setNotice(
+        `Ownership transferred to ${transferEmail.trim()} (${result.new_owner_id}).`,
+      );
+      setTransferEmail('');
+      setTransferReason('');
+      await loadWorkspace();
+    } catch (err) {
+      setTransferError(
+        err instanceof ControlPlaneApiError
+          ? err.message
+          : 'We could not transfer workspace ownership.',
+      );
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
+  async function resetOnboarding() {
+    if (onboardingBusy) return;
+
+    setOnboardingError('');
+    setNotice('');
+
+    if (onboardingReason.trim().length < 5) {
+      setOnboardingError(
+        'Enter a reason of at least 5 characters for the audit trail.',
+      );
+      return;
+    }
+
+    if (
+      !window.confirm(
+        `Reset onboarding for ${workspace?.business_name || workspaceId}? Completed steps are cleared and the owner must complete onboarding again.`,
+      )
+    ) {
+      return;
+    }
+
+    setOnboardingBusy(true);
+    try {
+      const result = await controlPlanePostJson<{
+        progress_reset: boolean;
+      }>(`/workspaces/${workspaceId}/onboarding/reset`, {
+        reason: onboardingReason.trim(),
+      });
+
+      setNotice(
+        result.progress_reset
+          ? 'Workspace onboarding reset. Progress was cleared.'
+          : 'Workspace onboarding reset. No onboarding progress record existed.',
+      );
+      setOnboardingReason('');
+      await loadWorkspace();
+    } catch (err) {
+      setOnboardingError(
+        err instanceof ControlPlaneApiError
+          ? err.message
+          : 'We could not reset workspace onboarding.',
+      );
+    } finally {
+      setOnboardingBusy(false);
     }
   }
 
@@ -424,6 +585,105 @@ export function ControlPlaneWorkspaceDetail({
               </p>
             </Card>
           </div>
+
+          {canManageWorkspace && (
+            <Card zone="calm" className="space-y-5">
+              <div>
+                <h2 className="text-title-s font-extrabold">
+                  Workspace actions
+                </h2>
+                <p className="text-body text-text-soft">
+                  High-impact changes are recorded in the platform
+                  audit log with the reason you provide.
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                <h3 className="text-body font-extrabold">
+                  Transfer ownership
+                </h3>
+
+                {transferError && (
+                  <Alert variant="error">{transferError}</Alert>
+                )}
+
+                <form
+                  onSubmit={submitOwnershipTransfer}
+                  className="space-y-3"
+                >
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <EmailField
+                      id="workspace-transfer-email"
+                      label="New owner email"
+                      required
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      hint="The customer must already be active."
+                      value={transferEmail}
+                      onChange={(event) =>
+                        setTransferEmail(event.target.value)
+                      }
+                      disabled={transferBusy}
+                    />
+
+                    <TextField
+                      id="workspace-transfer-reason"
+                      label="Reason"
+                      required
+                      minLength={5}
+                      maxLength={500}
+                      value={transferReason}
+                      onChange={(event) =>
+                        setTransferReason(event.target.value)
+                      }
+                      disabled={transferBusy}
+                    />
+                  </div>
+
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    loading={transferBusy}
+                  >
+                    Transfer ownership
+                  </Button>
+                </form>
+              </div>
+
+              <div className="space-y-4 border-t-2 border-ink pt-4">
+                <h3 className="text-body font-extrabold">
+                  Reset onboarding
+                </h3>
+
+                {onboardingError && (
+                  <Alert variant="error">{onboardingError}</Alert>
+                )}
+
+                <TextField
+                  id="workspace-onboarding-reason"
+                  label="Reason"
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  hint="Clears completed steps and requires onboarding to run again."
+                  value={onboardingReason}
+                  onChange={(event) =>
+                    setOnboardingReason(event.target.value)
+                  }
+                  disabled={onboardingBusy}
+                />
+
+                <Button
+                  type="button"
+                  variant="danger"
+                  loading={onboardingBusy}
+                  onClick={() => void resetOnboarding()}
+                >
+                  Reset onboarding
+                </Button>
+              </div>
+            </Card>
+          )}
 
           <Card zone="calm" className="space-y-3">
             <h2 className="text-title-s font-extrabold">
@@ -637,9 +897,10 @@ export function ControlPlaneWorkspaceDetail({
                   type="number"
                   required
                   value={creditDelta}
-                  onChange={(event) =>
-                    setCreditDelta(event.target.value)
-                  }
+                  onChange={(event) => {
+                    setCreditDelta(event.target.value);
+                    setCreditIdempotencyKey(null);
+                  }}
                   disabled={creditBusy}
                 />
                 <TextField
@@ -649,9 +910,10 @@ export function ControlPlaneWorkspaceDetail({
                   minLength={5}
                   maxLength={500}
                   value={creditReason}
-                  onChange={(event) =>
-                    setCreditReason(event.target.value)
-                  }
+                  onChange={(event) => {
+                    setCreditReason(event.target.value);
+                    setCreditIdempotencyKey(null);
+                  }}
                   disabled={creditBusy}
                 />
                 <Button type="submit" loading={creditBusy}>

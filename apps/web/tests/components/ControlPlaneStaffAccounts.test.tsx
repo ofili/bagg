@@ -202,4 +202,81 @@ describe('ControlPlaneStaffAccounts', () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it('uses database roles for invites and shows effective staff access', async () => {
+    mockFetch([
+      ...baseRoutes(),
+      {
+        match: 'GET /api/control/v1/staff/roles/access/staff-support',
+        respond: () => ({
+          access: {
+            roles: ['support'],
+            permissions: ['workspaces.read'],
+            platform: {
+              roles: ['support'],
+              permissions: ['workspaces.read'],
+            },
+            workspaces: [
+              {
+                workspace_id: 'ws-1',
+                roles: ['support'],
+                permissions: ['workspaces.read'],
+              },
+            ],
+          },
+        }),
+      },
+      {
+        match: 'GET /api/control/v1/staff/roles/assignments',
+        respond: () => [],
+      },
+      {
+        match: 'GET /api/control/v1/staff/roles',
+        respond: () => [
+          {
+            id: 'role-support',
+            key: 'support',
+            name: 'Customer Operations',
+            description: 'Customer support.',
+            is_system: true,
+            permissions: ['workspaces.read'],
+          },
+          {
+            id: 'role-auditor',
+            key: 'custom_auditor',
+            name: 'Custom Auditor',
+            description: 'Read-only auditor created in the database.',
+            is_system: false,
+            permissions: ['audit.platform.read'],
+          },
+        ],
+      },
+    ]);
+
+    render(<ControlPlaneStaffAccounts />);
+
+    await screen.findByText('support@bagg.app');
+
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'Role' }),
+    );
+
+    expect(
+      screen.getByRole('option', { name: 'Custom Auditor' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('option', { name: 'Customer Operations' }),
+    );
+
+    fireEvent.click(
+      screen.getAllByRole('button', {
+        name: 'View effective access',
+      })[0],
+    );
+
+    expect(await screen.findByText(/Workspace grants:/)).toBeInTheDocument();
+    expect(screen.getByText(/ws-1 \(support\)/)).toBeInTheDocument();
+    expect(screen.getByText(/workspaces\.read/)).toBeInTheDocument();
+  });
 });

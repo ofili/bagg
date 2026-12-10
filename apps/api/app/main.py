@@ -95,7 +95,12 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Total-Count", "X-Request-ID", "Idempotent-Replayed"],
+    expose_headers=[
+        "X-Total-Count",
+        "X-Request-ID",
+        "Idempotent-Replayed",
+        "Content-Disposition",
+    ],
 )
 
 
