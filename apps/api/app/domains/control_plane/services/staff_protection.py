@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
 from app.domains.control_plane.rbac.models import AdminRole, AdminRoleAssignment
 from app.domains.control_plane.rbac.repository import RBACRepository
+from app.domains.control_plane.rbac.service import lock_rbac_mutations
 
 
 async def ensure_not_final_platform_owner(
@@ -16,6 +17,8 @@ async def ensure_not_final_platform_owner(
     admin_user_id: str,
 ) -> None:
     """Protect the final active platform owner from removal or suspension."""
+    await lock_rbac_mutations(db)
+    
     role_keys = await RBACRepository(db).list_active_role_keys(
         admin_user_id=admin_user_id,
         scope_type="platform",

@@ -35,6 +35,11 @@ async def _lock_rbac(db: AsyncSession) -> None:
     )
 
 
+async def lock_rbac_mutations(db: AsyncSession) -> None:
+    """Serialize operations that can change effective staff access."""
+    await _lock_rbac(db)
+
+
 async def seed_role_catalogue(db: AsyncSession) -> None:
     """Synchronize system roles and audit the exact before/after states."""
     for role_key, definition in ROLE_CATALOGUE.items():
