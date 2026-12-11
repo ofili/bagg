@@ -107,6 +107,11 @@ type EntitlementOverride = {
 type ControlPlaneMe = {
   access?: {
     permissions?: string[];
+    workspaces?: Array<{
+      workspace_id: string;
+      roles: string[];
+      permissions: string[];
+    }>;
   };
 };
 
@@ -173,6 +178,13 @@ export function ControlPlaneWorkspaceDetail({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [permissions, setPermissions] = useState<string[] | null>(null);
+  const [workspaceAccess, setWorkspaceAccess] = useState<
+    Array<{
+      workspace_id: string;
+      roles: string[];
+      permissions: string[];
+    }>
+  >([]);
 
   const [transferEmail, setTransferEmail] = useState('');
   const [transferReason, setTransferReason] = useState('');
@@ -240,28 +252,35 @@ export function ControlPlaneWorkspaceDetail({
 
   useEffect(() => {
     let cancelled = false;
-
+  
     async function loadPermissions() {
       try {
         const identity =
           await controlPlaneGetJson<ControlPlaneMe>('/me');
+  
         if (!cancelled) {
           setPermissions(identity.access?.permissions ?? []);
+          setWorkspaceAccess(identity.access?.workspaces ?? []);
         }
       } catch {
         // The API still enforces permission on every action.
       }
     }
-
+  
     void loadPermissions();
-
+  
     return () => {
       cancelled = true;
     };
   }, []);
 
   const canManageWorkspace =
-    permissions?.includes('workspaces.manage') ?? false;
+    (permissions?.includes('workspaces.manage') ?? false) ||
+    workspaceAccess.some(
+      (access) =>
+        access.workspace_id === workspaceId &&
+        access.permissions.includes('workspaces.manage'),
+    );
 
   async function submitGrant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
