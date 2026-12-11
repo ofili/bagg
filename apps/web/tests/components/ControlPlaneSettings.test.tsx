@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ControlPlaneSettings } from '@/components/control-plane/ControlPlaneSettings';
 
 import { mockFetch } from '../helpers/fetch';
+import { completeStepUp, stepUpRoutes, STEP_UP_PROOF } from '../helpers/step-up';
 
 vi.mock('next/navigation', async () =>
   (await import('../helpers/navigation')).navigationMock,
@@ -62,6 +63,7 @@ describe('ControlPlaneSettings', () => {
         match: 'PATCH /api/control/v1/settings',
         respond: () => ({ ...settings, session_hours: 24 }),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneSettings />);
@@ -87,6 +89,8 @@ describe('ControlPlaneSettings', () => {
       screen.getByRole('button', { name: 'Save security policy' }),
     );
 
+    await completeStepUp();
+
     expect(
       await screen.findByText('Platform security settings updated.'),
     ).toBeInTheDocument();
@@ -100,6 +104,11 @@ describe('ControlPlaneSettings', () => {
       session_hours: 24,
       reason: 'Tighten the staff session policy.',
     });
+    expect(
+      new Headers(patchCall?.init?.headers).get(
+        'X-Admin-Step-Up-Proof',
+      ),
+    ).toBe(STEP_UP_PROOF);
     expect(screen.getByLabelText(/Staff session lifetime/)).toHaveValue(
       24,
     );

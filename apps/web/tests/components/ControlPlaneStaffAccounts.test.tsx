@@ -5,6 +5,7 @@ import { ControlPlaneStaffAccounts } from '@/components/control-plane/ControlPla
 
 import { json, mockFetch } from '../helpers/fetch';
 import { resetNavigation } from '../helpers/navigation';
+import { completeStepUp, stepUpRoutes } from '../helpers/step-up';
 
 vi.mock('next/navigation', async () =>
   (await import('../helpers/navigation')).navigationMock,
@@ -109,6 +110,7 @@ describe('ControlPlaneStaffAccounts', () => {
           full_name: 'New Staff',
         }),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneStaffAccounts />);
@@ -122,6 +124,8 @@ describe('ControlPlaneStaffAccounts', () => {
       target: { value: 'New Staff' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Send invitation/ }));
+
+    await completeStepUp();
 
     expect(
       await screen.findByText(/Invitation sent to new-staff@bagg\.app/),
@@ -150,6 +154,7 @@ describe('ControlPlaneStaffAccounts', () => {
         match: 'POST /api/control/v1/staff/accounts/staff-support/suspend',
         respond: () => ({ message: 'Staff access has been suspended.' }),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneStaffAccounts />);
@@ -160,6 +165,8 @@ describe('ControlPlaneStaffAccounts', () => {
     expect(window.confirm).toHaveBeenCalledWith(
       'Suspend support@bagg.app? Their sessions will end immediately.',
     );
+
+    await completeStepUp();
 
     expect(
       await screen.findByText(
@@ -174,6 +181,17 @@ describe('ControlPlaneStaffAccounts', () => {
           call.url.startsWith('/api/control/v1/staff/accounts'),
       ).length,
     ).toBeGreaterThanOrEqual(2);
+
+    const suspendCall = fetchMock.calls.find(
+      (call) =>
+        call.url ===
+        '/api/control/v1/staff/accounts/staff-support/suspend',
+    );
+    expect(
+      new Headers(suspendCall?.init?.headers).get(
+        'X-Admin-Step-Up-Proof',
+      ),
+    ).toBeTruthy();
   });
 
   it('shows the server reason when an action is refused', async () => {
@@ -187,6 +205,7 @@ describe('ControlPlaneStaffAccounts', () => {
             409,
           ),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneStaffAccounts />);
@@ -195,6 +214,8 @@ describe('ControlPlaneStaffAccounts', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Reactivate' }),
     );
+
+    await completeStepUp();
 
     expect(
       await screen.findByText(

@@ -24,6 +24,7 @@ import {
   controlPlaneGetJson,
   controlPlanePostJson,
 } from '@/lib/control-plane-api';
+import { useControlPlaneStepUp } from './ControlPlaneStepUp';
 
 type WorkspaceDetail = {
   id: string;
@@ -194,6 +195,7 @@ export function ControlPlaneWorkspaceDetail({
   const [grantError, setGrantError] = useState('');
   const [revokingId, setRevokingId] = useState('');
   const [revokeReason, setRevokeReason] = useState('');
+  const stepUp = useControlPlaneStepUp();
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -286,6 +288,13 @@ export function ControlPlaneWorkspaceDetail({
 
     setGrantBusy(true);
     try {
+      const proof = await stepUp.request({
+        purpose: 'entitlements.grant',
+        actionLabel: `grant the ${overrideKey} entitlement override`,
+      });
+
+      if (!proof) return;
+
       await controlPlanePostJson(
         `/workspaces/${workspaceId}/entitlement-overrides`,
         {
@@ -294,6 +303,7 @@ export function ControlPlaneWorkspaceDetail({
           expires_at: expiryDate.toISOString(),
           reason: overrideReason.trim(),
         },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
       setNotice(`Granted override for ${overrideKey}.`);
       setOverrideReason('');
@@ -330,6 +340,13 @@ export function ControlPlaneWorkspaceDetail({
     setCreditIdempotencyKey(idempotencyKey);
 
     try {
+      const proof = await stepUp.request({
+        purpose: 'billing.credits.adjust',
+        actionLabel: `adjust workspace credits by ${delta > 0 ? `+${delta}` : delta}`,
+      });
+
+      if (!proof) return;
+
       const res = await controlPlanePostJson<{
         delta: number;
         balance_after: number;
@@ -339,7 +356,10 @@ export function ControlPlaneWorkspaceDetail({
           delta,
           reason: creditReason.trim(),
         },
-        { 'Idempotency-Key': idempotencyKey },
+        {
+          'Idempotency-Key': idempotencyKey,
+          'X-Admin-Step-Up-Proof': proof,
+        },
       );
       setCreditIdempotencyKey(null);
       setNotice(
@@ -384,12 +404,25 @@ export function ControlPlaneWorkspaceDetail({
 
     setTransferBusy(true);
     try {
+      const proof = await stepUp.request({
+        purpose: 'workspaces.ownership.transfer',
+        actionLabel: `transfer ownership of ${workspace?.business_name || workspaceId} to ${transferEmail.trim()}`,
+        description:
+          'The current owner loses ownership immediately and the target becomes the workspace owner.',
+      });
+
+      if (!proof) return;
+
       const result = await controlPlanePostJson<{
         new_owner_id: string;
-      }>(`/workspaces/${workspaceId}/transfer-ownership`, {
-        target_email: transferEmail.trim(),
-        reason: transferReason.trim(),
-      });
+      }>(
+        `/workspaces/${workspaceId}/transfer-ownership`,
+        {
+          target_email: transferEmail.trim(),
+          reason: transferReason.trim(),
+        },
+        { 'X-Admin-Step-Up-Proof': proof },
+      );
 
       setNotice(
         `Ownership transferred to ${transferEmail.trim()} (${result.new_owner_id}).`,
@@ -471,9 +504,17 @@ export function ControlPlaneWorkspaceDetail({
     setNotice('');
 
     try {
+      const proof = await stepUp.request({
+        purpose: 'entitlements.revoke',
+        actionLabel: `revoke the ${override.entitlement_key} entitlement override`,
+      });
+
+      if (!proof) return;
+
       await controlPlanePostJson(
         `/workspaces/${workspaceId}/entitlement-overrides/${override.id}/revoke`,
         { reason: effectiveReason },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
       setNotice(`Revoked override for ${override.entitlement_key}.`);
       setRevokeReason('');
@@ -948,6 +989,7 @@ export function ControlPlaneWorkspaceDetail({
           )}
         </div>
       ) : null}
+      {stepUp.dialog}
     </PageContainer>
   );
 }

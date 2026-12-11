@@ -19,6 +19,7 @@ import {
   controlPlaneGetJson,
   controlPlanePatchJson,
 } from '@/lib/control-plane-api';
+import { useControlPlaneStepUp } from './ControlPlaneStepUp';
 
 type ControlPlaneMe = {
   staff: {
@@ -84,6 +85,7 @@ export function ControlPlaneSettings() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saveNotice, setSaveNotice] = useState('');
+  const stepUp = useControlPlaneStepUp();
 
   useEffect(() => {
     let cancelled = false;
@@ -180,12 +182,22 @@ export function ControlPlaneSettings() {
 
     setSaving(true);
     try {
+      const proof = await stepUp.request({
+        purpose: 'platform.settings.manage',
+        actionLabel: 'update platform security settings',
+        description:
+          'These values govern staff session lifetime, lockouts, and password reset windows.',
+      });
+
+      if (!proof) return;
+
       const updated = await controlPlanePatchJson<PlatformSettings>(
         '/settings',
         {
           ...changes,
           reason: reason.trim(),
         },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
       applySettings(updated);
       setReason('');
@@ -410,6 +422,7 @@ export function ControlPlaneSettings() {
       )}
 
       <ControlPlaneAccountSecurity embedded />
+      {stepUp.dialog}
     </PageContainer>
   );
 }

@@ -5,6 +5,7 @@ import { ControlPlaneWorkspaceDetail } from '@/components/control-plane/ControlP
 
 import { json, mockFetch } from '../helpers/fetch';
 import { resetNavigation } from '../helpers/navigation';
+import { completeStepUp, stepUpRoutes } from '../helpers/step-up';
 
 vi.mock('next/navigation', async () =>
   (await import('../helpers/navigation')).navigationMock,
@@ -106,6 +107,7 @@ describe('ControlPlaneWorkspaceDetail', () => {
           progress_reset: true,
         }),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneWorkspaceDetail workspaceId="ws-1" />);
@@ -130,6 +132,8 @@ describe('ControlPlaneWorkspaceDetail', () => {
       screen.getByRole('button', { name: 'Transfer ownership' }),
     );
 
+    await completeStepUp();
+
     expect(
       await screen.findByText(
         /Ownership transferred to new-owner@acme\.example/,
@@ -150,6 +154,11 @@ describe('ControlPlaneWorkspaceDetail', () => {
       target_email: 'new-owner@acme.example',
       reason: 'Customer requested an ownership change.',
     });
+    expect(
+      new Headers(transferCall?.init?.headers).get(
+        'X-Admin-Step-Up-Proof',
+      ),
+    ).toBeTruthy();
 
     fireEvent.change(screen.getAllByLabelText(/^Reason/)[1], {
       target: { value: 'Support restarted onboarding after import.' },
@@ -185,6 +194,7 @@ describe('ControlPlaneWorkspaceDetail', () => {
           balance_after: 25,
         }),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneWorkspaceDetail workspaceId="ws-1" />);
@@ -201,6 +211,8 @@ describe('ControlPlaneWorkspaceDetail', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Adjust credits' }),
     );
+
+    await completeStepUp();
 
     expect(
       await screen.findByText(/Adjusted credits by \+25/),
@@ -243,6 +255,7 @@ describe('ControlPlaneWorkspaceDetail', () => {
           };
         },
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneWorkspaceDetail workspaceId="ws-1" />);
@@ -260,6 +273,8 @@ describe('ControlPlaneWorkspaceDetail', () => {
       screen.getByRole('button', { name: 'Adjust credits' }),
     );
 
+    await completeStepUp();
+
     expect(
       await screen.findByText('Credit ledger temporarily unavailable.'),
     ).toBeInTheDocument();
@@ -267,6 +282,8 @@ describe('ControlPlaneWorkspaceDetail', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Adjust credits' }),
     );
+
+    await completeStepUp();
 
     expect(
       await screen.findByText(/Adjusted credits by \+25/),

@@ -5,6 +5,7 @@ import { ControlPlaneAttachments } from '@/components/control-plane/ControlPlane
 
 import { mockFetch } from '../helpers/fetch';
 import { resetNavigation } from '../helpers/navigation';
+import { completeStepUp, stepUpRoutes, STEP_UP_PROOF } from '../helpers/step-up';
 
 vi.mock('next/navigation', async () =>
   (await import('../helpers/navigation')).navigationMock,
@@ -48,6 +49,7 @@ describe('ControlPlaneAttachments', () => {
         match: 'POST /api/control/v1/attachments/att_1/quarantine',
         respond: () => ({ id: 'att_1', status: 'quarantined' }),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneAttachments />);
@@ -58,6 +60,8 @@ describe('ControlPlaneAttachments', () => {
       target: { value: 'Suspicious file upload' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
+
+    await completeStepUp();
 
     expect(
       await screen.findByText('Quarantined receipt.pdf.'),
@@ -72,5 +76,13 @@ describe('ControlPlaneAttachments', () => {
         ),
       ).toBe(true);
     });
+
+    const mutation = fetchMock.calls.find(
+      (call) =>
+        call.method === 'POST' &&
+        call.url === '/api/control/v1/attachments/att_1/quarantine',
+    );
+    const headers = new Headers(mutation?.init?.headers);
+    expect(headers.get('X-Admin-Step-Up-Proof')).toBe(STEP_UP_PROOF);
   });
 });

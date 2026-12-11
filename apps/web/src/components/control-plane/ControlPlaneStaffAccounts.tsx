@@ -30,6 +30,7 @@ import {
   controlPlaneGetJson,
   controlPlanePostJson,
 } from '@/lib/control-plane-api';
+import { useControlPlaneStepUp } from './ControlPlaneStepUp';
 
 type StaffPrincipal = {
   id: string;
@@ -117,6 +118,41 @@ const STATUS_STYLES: Record<string, string> = {
   disabled: 'bg-danger/15 text-text',
 };
 
+const STAFF_ACTION_STEP_UP: Record<
+  string,
+  { purpose: string; label: (email: string) => string }
+> = {
+  'invitation/resend': {
+    purpose: 'staff.accounts.invitation.resend',
+    label: (email) => `resend the activation link to ${email}`,
+  },
+  reset: {
+    purpose: 'staff.accounts.reset',
+    label: (email) =>
+      `clear credentials for ${email} and send a new activation link`,
+  },
+  'password-reset': {
+    purpose: 'staff.credentials.reset',
+    label: (email) => `send a password reset link to ${email}`,
+  },
+  unlock: {
+    purpose: 'staff.credentials.unlock',
+    label: (email) => `clear the password lock for ${email}`,
+  },
+  suspend: {
+    purpose: 'security.accounts.suspend',
+    label: (email) => `suspend ${email} and end their sessions`,
+  },
+  reactivate: {
+    purpose: 'security.accounts.reinstate',
+    label: (email) => `restore access for ${email}`,
+  },
+  disable: {
+    purpose: 'security.accounts.disable',
+    label: (email) => `permanently disable ${email}`,
+  },
+};
+
 const STATUS_LABELS: Record<string, string> = {
   invited: 'Invited',
   pending_activation: 'Pending activation',
@@ -173,6 +209,7 @@ export function ControlPlaneStaffAccounts() {
   >({});
   const [accessLoading, setAccessLoading] = useState('');
   const [accessError, setAccessError] = useState('');
+  const stepUp = useControlPlaneStepUp();
 
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
@@ -267,6 +304,13 @@ export function ControlPlaneStaffAccounts() {
     setInviteNotice('');
 
     try {
+      const proof = await stepUp.request({
+        purpose: 'staff.accounts.invite',
+        actionLabel: `invite ${inviteEmail.trim().toLowerCase()} as ${inviteRole}`,
+      });
+
+      if (!proof) return;
+
       const created = await controlPlanePostJson<StaffAccount>(
         '/staff/accounts/invite',
         {
@@ -275,6 +319,7 @@ export function ControlPlaneStaffAccounts() {
           role_key: inviteRole,
           reason: inviteReason.trim() || null,
         },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
 
       setInviteNotice(
@@ -311,9 +356,22 @@ export function ControlPlaneStaffAccounts() {
     setNotice('');
 
     try {
+      const protection = STAFF_ACTION_STEP_UP[action];
+      if (!protection) {
+        throw new Error(`Unsupported staff action: ${action}`);
+      }
+
+      const proof = await stepUp.request({
+        purpose: protection.purpose,
+        actionLabel: protection.label(account.email),
+      });
+
+      if (!proof) return;
+
       const result = await controlPlanePostJson<Message>(
         `/staff/accounts/${account.id}/${action}`,
         { reason: reason.trim() || null },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
 
       setNotice(`${label}: ${result.message}`);
@@ -344,12 +402,23 @@ export function ControlPlaneStaffAccounts() {
     setNotice('');
 
     try {
-      await controlPlanePostJson('/staff/roles/assignments', {
-        admin_user_id: account.id,
-        role_key: roleKey,
-        reason: effectiveReason,
-        scope_type: 'platform',
+      const proof = await stepUp.request({
+        purpose: 'staff.roles.manage',
+        actionLabel: `assign the ${roleKey} role to ${account.email}`,
       });
+
+      if (!proof) return;
+
+      await controlPlanePostJson(
+        '/staff/roles/assignments',
+        {
+          admin_user_id: account.id,
+          role_key: roleKey,
+          reason: effectiveReason,
+          scope_type: 'platform',
+        },
+        { 'X-Admin-Step-Up-Proof': proof },
+      );
 
       setNotice(`Role ${roleKey} assigned to ${account.email}.`);
       await loadAccounts();
@@ -387,9 +456,17 @@ export function ControlPlaneStaffAccounts() {
     setNotice('');
 
     try {
+      const proof = await stepUp.request({
+        purpose: 'staff.roles.manage',
+        actionLabel: `revoke the ${roleLabel} role from ${account.email}`,
+      });
+
+      if (!proof) return;
+
       await controlPlanePostJson(
         `/staff/roles/assignments/${assignment.id}/revoke`,
         { reason: effectiveReason },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
 
       setNotice(`Revoked ${roleLabel} from ${account.email}.`);
@@ -963,6 +1040,7 @@ export function ControlPlaneStaffAccounts() {
           </ul>
         )}
       </Card>
+      {stepUp.dialog}
     </PageContainer>
   );
 }

@@ -98,12 +98,14 @@ export async function controlPlanePostJson<T>(
 export async function controlPlanePatchJson<T>(
   path: string,
   body: unknown,
+  headers?: HeadersInit,
 ): Promise<T> {
-  const headers = new Headers({ 'Content-Type': 'application/json' });
+  const requestHeaders = new Headers(headers);
+  requestHeaders.set('Content-Type', 'application/json');
 
   const response = await controlPlaneRequest(path, {
     method: 'PATCH',
-    headers,
+    headers: requestHeaders,
     body: JSON.stringify(body),
   });
 

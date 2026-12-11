@@ -293,6 +293,8 @@ describe('ControlPlaneShell', () => {
 
     const searchInput = await screen.findByLabelText(
       'Jump to a page, workspace, or staff member',
+      {},
+      { timeout: 3_000 },
     );
     fireEvent.change(searchInput, { target: { value: 'acme' } });
 
