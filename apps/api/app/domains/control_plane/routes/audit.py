@@ -1,3 +1,4 @@
+
 import csv
 import io
 import json
@@ -16,6 +17,8 @@ from app.domains.control_plane.routes.permission_dependencies import (
 )
 
 router = APIRouter()
+
+EXPORT_LIMIT = 10_000
 
 
 def _platform_audit_conditions(
@@ -59,7 +62,10 @@ def _platform_audit_conditions(
             PlatformAuditEvent.occurred_at
             >= datetime.combine(from_date, time.min, tzinfo=UTC)
         )
-    if to_date:
+
+    # date.max has no representable following date. In that case, the
+    # lower-bound and other filters are sufficient; do not overflow.
+    if to_date and to_date < date.max:
         conditions.append(
             PlatformAuditEvent.occurred_at
             < datetime.combine(
@@ -156,6 +162,7 @@ def _csv_safe(value: str) -> str:
 
 @router.get("/audit/export")
 async def export_platform_audit_events(
+    response: Response,
     action: str | None = Query(default=None, max_length=120),
     outcome: str | None = Query(
         default=None,
@@ -186,7 +193,7 @@ async def export_platform_audit_events(
         to_date=to_date,
     )
 
-    events = (
+    fetched_events = (
         await db.execute(
             select(PlatformAuditEvent)
             .where(*conditions)
@@ -194,9 +201,12 @@ async def export_platform_audit_events(
                 PlatformAuditEvent.occurred_at.desc(),
                 PlatformAuditEvent.id.desc(),
             )
-            .limit(10000)
+            .limit(EXPORT_LIMIT + 1)
         )
     ).scalars().all()
+
+    truncated = len(fetched_events) > EXPORT_LIMIT
+    events = fetched_events[:EXPORT_LIMIT]
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
@@ -251,6 +261,7 @@ async def export_platform_audit_events(
         reason="Platform audit export.",
         metadata={
             "row_count": len(events),
+            "truncated": truncated,
             "filters": {
                 "action": action,
                 "outcome": outcome,
@@ -270,11 +281,13 @@ async def export_platform_audit_events(
     filename = (
         f"platform-audit-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.csv"
     )
+
     return Response(
         content=buffer.getvalue(),
         media_type="text/csv",
         headers={
             "Cache-Control": "no-store",
             "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Export-Truncated": str(truncated).lower(),
         },
     )

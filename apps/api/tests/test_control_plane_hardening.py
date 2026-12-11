@@ -528,3 +528,25 @@ async def test_credit_adjustment_idempotency(db_session):
         )
     ).scalar_one()
     assert entry_count == 1
+
+
+
+@pytest.mark.asyncio
+async def test_audit_filter_accepts_maximum_date(db_session):
+    staff_email = f"staff-{uuid.uuid4().hex[:12]}@example.com"
+
+    async with client() as http:
+        await authenticate_staff(
+            http,
+            staff_email,
+            role_key="platform_owner",
+            db=db_session,
+        )
+
+        response = await http.get(
+            "/control/v1/audit",
+            params={"to_date": "9999-12-31"},
+        )
+
+    assert response.status_code == 200, response.text
+

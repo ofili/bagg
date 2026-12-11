@@ -1,8 +1,10 @@
+
 'use client';
 
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
 } from 'react';
@@ -144,12 +146,17 @@ export function ControlPlaneAuditLog() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const loadSequence = useRef(0);
+
   const loadAudit = useCallback(
     async (
       filters: AuditFilters,
       targetPage: number,
       targetPerPage: number,
+      signal?: AbortSignal,
     ) => {
+      const sequence = ++loadSequence.current;
+
       setLoading(true);
       setError('');
 
@@ -161,27 +168,47 @@ export function ControlPlaneAuditLog() {
           String((targetPage - 1) * targetPerPage),
         );
 
-        const result = await controlPlaneGetJsonWithTotal<
-          AuditEvent[]
-        >(`/audit?${params.toString()}`);
+        const result = await controlPlaneGetJsonWithTotal<AuditEvent[]>(
+          `/audit?${params.toString()}`,
+          signal,
+        );
+
+        if (signal?.aborted || sequence !== loadSequence.current) {
+          return;
+        }
 
         setEvents(result.data);
         setTotal(result.total ?? result.data.length);
       } catch (err) {
+        if (signal?.aborted || sequence !== loadSequence.current) {
+          return;
+        }
+
         setError(
           err instanceof ControlPlaneApiError
             ? err.message
             : 'We could not load platform audit events.',
         );
       } finally {
-        setLoading(false);
+        if (sequence === loadSequence.current) {
+          setLoading(false);
+        }
       }
     },
     [],
   );
 
   useEffect(() => {
-    void loadAudit(appliedFilters, page, perPage);
+    const controller = new AbortController();
+
+    void loadAudit(
+      appliedFilters,
+      page,
+      perPage,
+      controller.signal,
+    );
+
+    return () => controller.abort();
   }, [appliedFilters, loadAudit, page, perPage]);
 
   function updateFilter<K extends keyof AuditFilters>(
@@ -212,18 +239,25 @@ export function ControlPlaneAuditLog() {
     setError('');
     setNotice('');
 
+    // Capture the filters at the time the export starts. A later filter
+    // change must not alter which data this export represents.
+    const exportFilters = { ...appliedFilters };
+
     try {
-      const params = buildAuditParams(appliedFilters);
+      const params = buildAuditParams(exportFilters);
       const query = params.toString();
-      const { blob, filename } = await controlPlaneDownload(
+
+      const { blob, filename, truncated } = await controlPlaneDownload(
         `/audit/export${query ? `?${query}` : ''}`,
       );
 
       saveBlob(blob, filename);
+
       setNotice(
-        'Audit export prepared. The download is recorded in the platform audit log.',
+        truncated
+          ? 'The audit export was truncated at 10,000 events. Narrow the filters or date range to export a smaller result set. The download is recorded in the platform audit log.'
+          : 'Audit export prepared. The download is recorded in the platform audit log.',
       );
-      await loadAudit(appliedFilters, page, perPage);
     } catch (err) {
       setError(
         err instanceof ControlPlaneApiError

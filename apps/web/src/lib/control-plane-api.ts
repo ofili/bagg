@@ -138,7 +138,11 @@ export async function controlPlaneGetJsonWithTotal<T>(
 
 export async function controlPlaneDownload(
   path: string,
-): Promise<{ blob: Blob; filename: string }> {
+): Promise<{
+  blob: Blob;
+  filename: string;
+  truncated: boolean;
+}> {
   const response = await controlPlaneRequest(path, {
     method: 'GET',
     headers: { Accept: 'text/csv' },
@@ -150,6 +154,8 @@ export async function controlPlaneDownload(
   return {
     blob: await response.blob(),
     filename: filename || 'control-plane-export.csv',
+    truncated:
+      response.headers.get('X-Export-Truncated') === 'true',
   };
 }
 

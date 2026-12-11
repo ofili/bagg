@@ -61,12 +61,16 @@ workspaces_manage = require_permission(
     scope_id_param="workspace_id",
 )
 
+workspace_billing_read = require_permission(
+    "billing.subscriptions.read",
+    scope_type="workspace",
+    scope_id_param="workspace_id",
+)
 workspace_billing_adjust = require_permission(
     "billing.credits.adjust",
     scope_type="workspace",
     scope_id_param="workspace_id",
 )
-
 workspace_billing_adjust_step_up = require_step_up(
     "billing.credits.adjust",
 )
@@ -83,17 +87,6 @@ entitlements_grant = require_permission(
 )
 entitlements_revoke = require_permission(
     "entitlements.revoke",
-    scope_type="workspace",
-    scope_id_param="workspace_id",
-)
-
-workspace_billing_read = require_permission(
-    "billing.subscriptions.read",
-    scope_type="workspace",
-    scope_id_param="workspace_id",
-)
-workspace_billing_adjust = require_permission(
-    "billing.credits.adjust",
     scope_type="workspace",
     scope_id_param="workspace_id",
 )

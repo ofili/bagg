@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.domains.admin_auth.audit import record_admin_auth_event
-from app.domains.admin_auth.step_up import require_step_up
 from app.domains.billing.models import (
     BillingCheckout,
     CreditLedgerEntry,
@@ -21,11 +20,8 @@ from app.domains.control_plane.context import ControlRequestContext
 from app.domains.control_plane.routes.permission_dependencies import (
     billing_subscriptions_read,
     workspace_billing_adjust,
-    workspace_billing_read,
-)
-from app.domains.control_plane.routes.permission_dependencies import (
-    workspace_billing_adjust,
     workspace_billing_adjust_step_up,
+    workspace_billing_read,
 )
 from app.domains.workspaces.models import Workspace
 
