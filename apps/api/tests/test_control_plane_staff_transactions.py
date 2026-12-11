@@ -16,6 +16,7 @@ from app.domains.admin_auth.auth_models import (
     AdminAuthChallenge,
     AdminMfaCredential,
 )
+from app.domains.admin_auth.auth_service import AdminAuthenticationService
 from app.domains.admin_auth.crypto import (
     encrypt_mfa_secret,
     new_totp_secret,
@@ -112,6 +113,7 @@ async def test_failed_audit_write_rolls_back_suspension_and_restores_proof():
                 select(func.count(PlatformAuditEvent.id)).where(
                     PlatformAuditEvent.action == "admin.staff.suspended",
                     PlatformAuditEvent.target_id == target.id,
+                    PlatformAuditEvent.actor_id == actor.id,
                 )
             )
             assert audit_count == 0
@@ -133,6 +135,7 @@ async def test_failed_audit_write_rolls_back_suspension_and_restores_proof():
                 select(func.count(PlatformAuditEvent.id)).where(
                     PlatformAuditEvent.action == "admin.staff.suspended",
                     PlatformAuditEvent.target_id == target.id,
+                    PlatformAuditEvent.actor_id == actor.id,
                 )
             )
             assert audit_count == 1
@@ -165,8 +168,49 @@ async def test_failed_invite_audit_write_leaves_no_partial_staff_identity():
             "reason": "Invitation used to test atomic rollback.",
         }
 
+        # Capture the exact identity and invitation challenge created by this
+        # invocation. This avoids relying on global table counts, which are
+        # affected by unrelated fixtures and parallel test execution.
+        invitation_artifacts: list[tuple[str, str]] = []
+        original_issue_invitation = AdminAuthenticationService.issue_invitation
+
+        async def capture_issue_invitation(
+            service: AdminAuthenticationService,
+            admin_user: AdminUser,
+            *,
+            actor_id: str | None = None,
+            reissued: bool = False,
+            commit: bool = True,
+        ) -> None:
+            await original_issue_invitation(
+                service,
+                admin_user,
+                actor_id=actor_id,
+                reissued=reissued,
+                commit=commit,
+            )
+
+            challenge = await service.db.scalar(
+                select(AdminAuthChallenge).where(
+                    AdminAuthChallenge.admin_user_id == admin_user.id,
+                    AdminAuthChallenge.challenge_type == "invitation",
+                )
+            )
+            assert challenge is not None
+            invitation_artifacts.append((admin_user.id, challenge.id))
+
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(staff_router, "record_admin_auth_event", _failing_audit)
+            patch.setattr(
+                staff_router,
+                "record_admin_auth_event",
+                _failing_audit,
+            )
+            patch.setattr(
+                AdminAuthenticationService,
+                "issue_invitation",
+                capture_issue_invitation,
+            )
+
             failed = await client.post(
                 "/control/v1/staff/accounts/invite",
                 json=payload,
@@ -175,46 +219,61 @@ async def test_failed_invite_audit_write_leaves_no_partial_staff_identity():
 
         assert failed.status_code == 500, failed.text
 
-        # Provisioning, role assignment, the invitation challenge, the outbox
-        # row, and both audit events must roll back with the failed route
-        # audit event. The outbox is checked by message type because its
-        # aggregate_id is not a foreign key to the invitation challenge.
+        # Exactly one invitation operation should have reached challenge
+        # creation before the route-level audit failure.
+        assert len(invitation_artifacts) == 1
+        invited_admin_id, invitation_challenge_id = invitation_artifacts[0]
+
         async with AsyncSessionLocal() as db:
+            # The exact provisioned identity must have rolled back.
             identity_count = await db.scalar(
                 select(func.count(AdminUser.id)).where(
-                    AdminUser.email == invited_email
+                    AdminUser.id == invited_admin_id,
+                    AdminUser.email == invited_email,
                 )
             )
             assert identity_count == 0
 
+            # The service-level invitation-issued audit must have rolled back.
             issued_count = await db.scalar(
                 select(func.count(PlatformAuditEvent.id)).where(
-                    PlatformAuditEvent.action == "admin.staff.invitation_issued"
+                    PlatformAuditEvent.action == "admin.staff.invitation_issued",
+                    PlatformAuditEvent.target_id == invited_admin_id,
+                    PlatformAuditEvent.actor_id == actor.id,
                 )
             )
             assert issued_count == 0
 
+            # The route-level invitation audit must have rolled back.
             invited_count = await db.scalar(
                 select(func.count(PlatformAuditEvent.id)).where(
-                    PlatformAuditEvent.action == "admin.staff.invited"
+                    PlatformAuditEvent.action == "admin.staff.invited",
+                    PlatformAuditEvent.target_id == invited_admin_id,
+                    PlatformAuditEvent.actor_id == actor.id,
                 )
             )
             assert invited_count == 0
 
+            # Only the challenge created by this invocation is relevant.
             challenge_count = await db.scalar(
                 select(func.count(AdminAuthChallenge.id)).where(
-                    AdminAuthChallenge.challenge_type == "invitation"
+                    AdminAuthChallenge.id == invitation_challenge_id,
+                    AdminAuthChallenge.admin_user_id == invited_admin_id,
+                    AdminAuthChallenge.challenge_type == "invitation",
                 )
             )
             assert challenge_count == 0
 
+            # The outbox row uses the invitation challenge ID as aggregate_id.
             outbox_count = await db.scalar(
                 select(func.count(EmailOutbox.id)).where(
-                    EmailOutbox.message_type == "admin_invitation"
+                    EmailOutbox.message_type == "admin_invitation",
+                    EmailOutbox.aggregate_id == invitation_challenge_id,
                 )
             )
             assert outbox_count == 0
 
+        # The failed transaction must also have restored the step-up proof.
         retry = await client.post(
             "/control/v1/staff/accounts/invite",
             json=payload,
@@ -228,7 +287,8 @@ async def test_failed_invite_audit_write_leaves_no_partial_staff_identity():
 
             identity_count = await db.scalar(
                 select(func.count(AdminUser.id)).where(
-                    AdminUser.id == invited_admin_id
+                    AdminUser.id == invited_admin_id,
+                    AdminUser.email == invited_email,
                 )
             )
             assert identity_count == 1
@@ -237,6 +297,7 @@ async def test_failed_invite_audit_write_leaves_no_partial_staff_identity():
                 select(func.count(PlatformAuditEvent.id)).where(
                     PlatformAuditEvent.action == "admin.staff.invitation_issued",
                     PlatformAuditEvent.target_id == invited_admin_id,
+                    PlatformAuditEvent.actor_id == actor.id,
                 )
             )
             assert issued_count == 1
@@ -245,6 +306,7 @@ async def test_failed_invite_audit_write_leaves_no_partial_staff_identity():
                 select(func.count(PlatformAuditEvent.id)).where(
                     PlatformAuditEvent.action == "admin.staff.invited",
                     PlatformAuditEvent.target_id == invited_admin_id,
+                    PlatformAuditEvent.actor_id == actor.id,
                 )
             )
             assert invited_count == 1

@@ -119,10 +119,17 @@ async def test_entitlement_override_creation_returns_404_for_missing_workspace()
         transport=transport,
         base_url="http://test",
     ) as client:
-        await authenticate_staff(client, email)
+        staff = await authenticate_staff(client, email)
 
         response = await client.post(
             "/control/v1/workspaces/ws_missing/entitlement-overrides",
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "entitlements.grant",
+                )
+            },
             json={
                 "entitlement_key": "documents.send.monthly_limit",
                 "override_value": 10,
@@ -600,7 +607,7 @@ async def test_control_plane_attachment_registry_and_quarantine(db_session):
         transport=ASGITransport(app=app),
         base_url="http://test",
     ) as client:
-        await authenticate_staff(client, email)
+        staff = await authenticate_staff(client, email)
 
         list_res = await client.get(
             "/control/v1/attachments",
@@ -613,6 +620,13 @@ async def test_control_plane_attachment_registry_and_quarantine(db_session):
 
         q_res = await client.post(
             f"/control/v1/attachments/{attachment.id}/quarantine",
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "attachments.quarantine",
+                )
+            },
             json={"reason": "Suspicious receipt metadata."},
         )
         assert q_res.status_code == 200, q_res.text
@@ -620,6 +634,13 @@ async def test_control_plane_attachment_registry_and_quarantine(db_session):
 
         p_res = await client.post(
             f"/control/v1/attachments/{attachment.id}/policy",
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "attachments.policy.manage",
+                )
+            },
             json={
                 "access_policy": "restricted_staff",
                 "reason": "Restrict during investigation.",
@@ -630,6 +651,13 @@ async def test_control_plane_attachment_registry_and_quarantine(db_session):
 
         r_res = await client.post(
             f"/control/v1/attachments/{attachment.id}/release",
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "attachments.release",
+                )
+            },
             json={"reason": "Cleared after manual review."},
         )
         assert r_res.status_code == 200, r_res.text

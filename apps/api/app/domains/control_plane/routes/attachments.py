@@ -6,6 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.domains.admin_auth.step_up import require_step_up
 from app.domains.attachments.models import Attachment
 from app.domains.attachments.service import (
     ALLOWED_ATTACHMENT_CONTENT_TYPES,
@@ -109,6 +110,7 @@ async def quarantine_control_plane_attachment(
     response: Response,
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(attachments_quarantine),
+    step_up: None = Depends(require_step_up("attachments.quarantine")),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -136,6 +138,7 @@ async def release_control_plane_attachment(
     response: Response,
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(attachments_quarantine),
+    step_up: None = Depends(require_step_up("attachments.release")),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -163,6 +166,7 @@ async def update_control_plane_attachment_policy(
     response: Response,
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(attachments_quarantine),
+    step_up: None = Depends(require_step_up("attachments.policy.manage")),
 ):
     response.headers["Cache-Control"] = "no-store"
 

@@ -62,6 +62,45 @@ async def test_role_catalogue_is_seeded_idempotently(db_session):
 
 
 @pytest.mark.asyncio
+async def test_catalogue_synchronization_serializes_with_concurrent_sync():
+    """Two catalogue syncs must not race on role creation.
+
+    Without the RBAC advisory lock, the second transaction would race the
+    first transaction's uncommitted role inserts and fail on the unique role
+    key after the first commits. The lock must make the second wait and then
+    reuse the committed catalogue.
+    """
+
+    from app.domains.control_plane.rbac.catalogue import ROLE_CATALOGUE
+
+    async with AsyncSessionLocal() as first:
+        await seed_role_catalogue(first)
+
+        started = asyncio.Event()
+
+        async def sync_in_second_transaction() -> None:
+            async with AsyncSessionLocal() as second:
+                started.set()
+                await seed_role_catalogue(second)
+                await second.commit()
+
+        task = asyncio.create_task(sync_in_second_transaction())
+        await started.wait()
+        await asyncio.sleep(0.5)
+
+        # The second transaction must still be waiting for the advisory lock.
+        assert not task.done()
+
+        await first.commit()
+        await asyncio.wait_for(task, timeout=15)
+
+    async with AsyncSessionLocal() as verify:
+        roles = (await verify.execute(select(AdminRole))).scalars().all()
+
+    assert {role.key for role in roles} == set(ROLE_CATALOGUE)
+
+
+@pytest.mark.asyncio
 async def test_unassigned_staff_has_no_permissions(db_session):
     await seed_role_catalogue(db_session)
     staff = await create_staff(db_session)

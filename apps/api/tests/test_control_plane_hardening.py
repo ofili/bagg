@@ -86,6 +86,13 @@ async def test_workspace_ownership_transfer_and_onboarding_reset(db_session):
 
         transfer_response = await http.post(
             f"/control/v1/workspaces/{workspace_id}/transfer-ownership",
+            headers={
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    http,
+                    staff.id,
+                    "workspaces.ownership.transfer",
+                )
+            },
             json={
                 "target_user_id": target.id,
                 "reason": "Customer requested ownership transfer.",

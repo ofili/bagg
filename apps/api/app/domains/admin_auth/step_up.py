@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -51,6 +51,12 @@ STEP_UP_PURPOSES = frozenset(
         "security.sessions.revoke",
         "security.accounts.suspend",
         "attachments.content.access",
+        "attachments.quarantine",
+        "attachments.release",
+        "attachments.policy.manage",
+        "entitlements.grant",
+        "entitlements.revoke",
+        "workspaces.ownership.transfer",
         "integrations.credentials.rotate",
         "security.accounts.reinstate",
         "security.accounts.disable",

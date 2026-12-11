@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.domains.admin_auth.audit import record_admin_auth_event
+from app.domains.admin_auth.step_up import require_step_up
 from app.domains.auth.models import User
 from app.domains.control_plane.context import ControlRequestContext
 from app.domains.control_plane.routes.permission_dependencies import (
@@ -166,6 +167,7 @@ async def transfer_control_plane_workspace_ownership(
     response: Response,
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(workspaces_manage),
+    step_up: None = Depends(require_step_up("workspaces.ownership.transfer")),
 ):
     response.headers["Cache-Control"] = "no-store"
 

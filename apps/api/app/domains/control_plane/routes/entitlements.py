@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.domains.admin_auth.step_up import require_step_up
 from app.domains.control_plane.context import ControlRequestContext
 from app.domains.control_plane.routes.permission_dependencies import (
     entitlements_catalog_read,
@@ -83,6 +84,7 @@ async def create_workspace_entitlement_override(
     response: Response,
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(entitlements_grant),
+    step_up: None = Depends(require_step_up("entitlements.grant")),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -126,6 +128,7 @@ async def revoke_workspace_entitlement_override(
     response: Response,
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(entitlements_revoke),
+    step_up: None = Depends(require_step_up("entitlements.revoke")),
 ):
     response.headers["Cache-Control"] = "no-store"
 
