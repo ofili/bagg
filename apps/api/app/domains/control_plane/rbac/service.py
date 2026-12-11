@@ -35,8 +35,17 @@ async def _lock_rbac(db: AsyncSession) -> None:
     )
 
 
+async def lock_rbac_mutations(db: AsyncSession) -> None:
+    """Serialize operations that can change effective staff access."""
+    await _lock_rbac(db)
+
+
 async def seed_role_catalogue(db: AsyncSession) -> None:
     """Synchronize system roles and audit the exact before/after states."""
+    # Catalogue synchronization changes effective permissions. Serialize it
+    # with role assignment, revocation, bootstrap, recovery, and owner guards.
+    await _lock_rbac(db)
+
     for role_key, definition in ROLE_CATALOGUE.items():
         result = await db.execute(
             select(AdminRole).where(AdminRole.key == role_key).with_for_update()

@@ -24,6 +24,7 @@ import {
   controlPlaneGetJson,
   controlPlanePostJson,
 } from '@/lib/control-plane-api';
+import { useControlPlaneStepUp } from './ControlPlaneStepUp';
 
 type CustomerDetail = {
   id: string;
@@ -61,6 +62,7 @@ export function ControlPlaneCustomerDetail({
   const [notice, setNotice] = useState('');
   const [reason, setReason] = useState('');
   const [busyAction, setBusyAction] = useState('');
+  const stepUp = useControlPlaneStepUp();
 
   const loadCustomer = useCallback(async () => {
     setLoading(true);
@@ -107,9 +109,29 @@ export function ControlPlaneCustomerDetail({
     setNotice('');
 
     try {
+      const purpose =
+        action === 'suspend'
+          ? 'customers.suspend'
+          : action === 'reinstate'
+            ? 'customers.reinstate'
+            : 'security.sessions.revoke';
+
+      const proof = await stepUp.request({
+        purpose,
+        actionLabel:
+          action === 'sessions/revoke'
+            ? 'revoke every active session for this customer'
+            : action === 'suspend'
+              ? 'suspend this customer and revoke their sessions'
+              : 'reinstate this customer',
+      });
+
+      if (!proof) return;
+
       const res = await controlPlanePostJson<{ message: string }>(
         `/customers/${userId}/${action}`,
         { reason: trimmed },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
       setNotice(res.message);
       setReason('');
@@ -287,6 +309,7 @@ export function ControlPlaneCustomerDetail({
           </Card>
         </div>
       ) : null}
+      {stepUp.dialog}
     </PageContainer>
   );
 }

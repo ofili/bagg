@@ -6,8 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.domains.admin_auth.models import AdminUser
+from app.domains.admin_auth.step_up import require_step_up
 from app.domains.control_plane.context import ControlRequestContext
-from app.domains.control_plane.rbac.dependencies import require_permission
 from app.domains.control_plane.rbac.models import (
     AdminRole,
     AdminRoleAssignment,
@@ -26,20 +26,23 @@ from app.domains.control_plane.rbac.service import (
     revoke_role,
     seed_role_catalogue,
 )
+from app.domains.control_plane.routes.permission_dependencies import (
+    staff_roles_manage,
+)
 
 router = APIRouter(
     prefix="/staff/roles",
     tags=["Control Plane - Staff Roles"],
 )
 
-require_role_management = require_permission("staff.roles.manage")
+require_role_management_step_up = require_step_up("staff.roles.manage")
 
 
 @router.get("")
 async def list_roles(
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_role_management),
+    context: ControlRequestContext = Depends(staff_roles_manage),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -71,7 +74,7 @@ async def list_roles(
 @router.get("/permissions")
 async def list_permissions(
     response: Response,
-    context: ControlRequestContext = Depends(require_role_management),
+    context: ControlRequestContext = Depends(staff_roles_manage),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -104,7 +107,7 @@ async def list_role_assignments(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_role_management),
+    context: ControlRequestContext = Depends(staff_roles_manage),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -163,7 +166,7 @@ async def get_staff_role_access(
     admin_user_id: str,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_role_management),
+    context: ControlRequestContext = Depends(staff_roles_manage),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -193,7 +196,8 @@ async def create_role_assignment(
     payload: RoleAssignmentCreate,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_role_management),
+    context: ControlRequestContext = Depends(staff_roles_manage),
+    _step_up: ControlRequestContext = Depends(require_role_management_step_up),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -232,7 +236,8 @@ async def revoke_role_assignment(
     payload: RoleAssignmentRevoke,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_role_management),
+    context: ControlRequestContext = Depends(staff_roles_manage),
+    _step_up: ControlRequestContext = Depends(require_role_management_step_up),
 ):
     response.headers["Cache-Control"] = "no-store"
 
@@ -262,7 +267,8 @@ async def revoke_role_assignment(
 async def synchronize_role_catalogue(
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_role_management),
+    context: ControlRequestContext = Depends(staff_roles_manage),
+    _step_up: ControlRequestContext = Depends(require_role_management_step_up),
 ):
     response.headers["Cache-Control"] = "no-store"
 

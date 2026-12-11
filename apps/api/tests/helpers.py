@@ -275,3 +275,72 @@ async def authenticate_staff(
 
     client.cookies.set(ADMIN_SESSION_COOKIE_NAME, raw_token)
     return admin
+
+
+async def create_step_up_proof(
+    client: AsyncClient,
+    admin_user_id: str,
+    purpose: str,
+) -> str:
+    """Return a fresh step-up proof for a protected staff command.
+
+    ``authenticate_staff`` does not create an authenticator, so the first call
+    enrols one. Tests that issue several proofs in the same 30-second window
+    need the replay counter rewound; that state is test-only and never touched
+    in production code.
+    """
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.core.database import AsyncSessionLocal
+    from app.domains.admin_auth.auth_models import AdminMfaCredential
+    from app.domains.admin_auth.crypto import (
+        decrypt_mfa_secret,
+        encrypt_mfa_secret,
+        new_totp_secret,
+        totp_code,
+        totp_counter,
+    )
+
+    async with AsyncSessionLocal() as session:
+        credential = await session.scalar(
+            select(AdminMfaCredential).where(
+                AdminMfaCredential.admin_user_id == admin_user_id
+            )
+        )
+        if credential is None or credential.verified_at is None:
+            secret = new_totp_secret()
+            if credential is None:
+                session.add(
+                    AdminMfaCredential(
+                        admin_user_id=admin_user_id,
+                        encrypted_secret=encrypt_mfa_secret(secret),
+                        verified_at=datetime.now(UTC),
+                    )
+                )
+            else:
+                credential.encrypted_secret = encrypt_mfa_secret(secret)
+                credential.verified_at = datetime.now(UTC)
+                credential.last_counter = -1
+        else:
+            secret = decrypt_mfa_secret(credential.encrypted_secret)
+            credential.last_counter = -1
+        await session.commit()
+
+    challenge = await client.post(
+        "/control/v1/auth/step-up/start",
+        json={"purpose": purpose},
+    )
+    assert challenge.status_code == 200, challenge.text
+
+    verification = await client.post(
+        "/control/v1/auth/step-up/verify",
+        json={
+            "purpose": purpose,
+            "challenge_token": challenge.json()["challenge_token"],
+            "code": totp_code(secret, totp_counter()),
+        },
+    )
+    assert verification.status_code == 200, verification.text
+    return verification.json()["proof"]

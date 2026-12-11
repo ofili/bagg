@@ -1,6 +1,6 @@
-from datetime import UTC, datetime, timedelta
 import re
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.routing import APIRoute
@@ -10,11 +10,11 @@ from sqlalchemy import update
 from app.domains.admin_auth.auth_models import AdminSession
 from app.domains.admin_auth.crypto import token_hash
 from app.domains.admin_auth.dependencies import ADMIN_SESSION_COOKIE_NAME
+from app.domains.admin_auth.staff_router import router as staff_accounts_router
 from app.domains.control_plane.rbac.permissions import PERMISSIONS
 from app.domains.control_plane.rbac.router import router as rbac_router
 from app.domains.control_plane.rbac.service import assign_role
 from app.domains.control_plane.router import router as control_plane_router
-from app.domains.admin_auth.staff_router import router as staff_accounts_router
 from tests.helpers import authenticate_staff, authenticate_test_user
 
 _CANONICAL_PREFIX = "/control/v1"
@@ -26,11 +26,26 @@ def _router_entries(router, prefix: str) -> list[tuple[APIRoute, str]]:
     """Return route definitions with their effective mounted paths."""
     entries: list[tuple[APIRoute, str]] = []
 
-    entries.extend(
-        (route, f"{prefix}{route.path}")
-        for route in router.routes
-        if isinstance(route, APIRoute)
-    )
+    for route in router.routes:
+        if isinstance(route, APIRoute):
+            entries.append((route, f"{prefix}{route.path}"))
+            continue
+
+        # FastAPI defers ``include_router`` expansion until startup, storing
+        # an ``_IncludedRouter`` placeholder rather than copying the child
+        # APIRoutes onto the parent. Flatten those placeholders so the
+        # inventory assertions still see every endpoint.
+        included_router = getattr(route, "original_router", None)
+        include_context = getattr(route, "include_context", None)
+
+        if included_router is not None and include_context is not None:
+            entries.extend(
+                _router_entries(
+                    included_router,
+                    f"{prefix}{include_context.prefix}",
+                )
+            )
+
     return entries
 
 

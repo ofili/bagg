@@ -28,6 +28,7 @@ import {
   controlPlaneGetJson,
   controlPlanePostJson,
 } from '@/lib/control-plane-api';
+import { useControlPlaneStepUp } from './ControlPlaneStepUp';
 
 type SecurityOverview = {
   incidents: Array<{
@@ -126,6 +127,7 @@ export function ControlPlaneSecurity() {
   const [intTargetId, setIntTargetId] = useState('');
   const [intReason, setIntReason] = useState('');
   const [intBusy, setIntBusy] = useState('');
+  const stepUp = useControlPlaneStepUp();
 
   const loadSecurity = useCallback(async () => {
     setLoading(true);
@@ -240,6 +242,21 @@ export function ControlPlaneSecurity() {
     setNotice('');
 
     try {
+      const purpose =
+        kind === 'sessions/revoke'
+          ? 'security.sessions.revoke'
+          : 'security.accounts.suspend';
+
+      const proof = await stepUp.request({
+        purpose,
+        actionLabel:
+          kind === 'sessions/revoke'
+            ? 'revoke every active session for this target'
+            : `suspend ${intTargetType.replace('_', ' ')} ${intTargetId.trim()}`,
+      });
+
+      if (!proof) return;
+
       const res = await controlPlanePostJson<{ message: string }>(
         `/security/${kind}`,
         {
@@ -247,6 +264,7 @@ export function ControlPlaneSecurity() {
           target_id: intTargetId.trim(),
           reason: intReason.trim(),
         },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
       setNotice(res.message);
       setIntReason('');
@@ -621,6 +639,7 @@ export function ControlPlaneSecurity() {
           </Card>
         </div>
       ) : null}
+      {stepUp.dialog}
     </PageContainer>
   );
 }

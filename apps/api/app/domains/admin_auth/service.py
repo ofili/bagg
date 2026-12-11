@@ -71,11 +71,16 @@ class AdminUserService:
         email: str,
         full_name: str,
         invited_by_admin_id: str | None,
+        commit: bool = True,
     ) -> AdminUser:
         """Provision an invitation; public self-registration is not supported.
 
         The only inviter-less provisioning is the explicit first-staff bootstrap.
         Subsequent invitations must be issued by an active staff principal.
+
+        Protected routes pass ``commit=False`` so provisioning, role
+        assignment, the invitation challenge, step-up proof consumption, and
+        the route audit event share one transaction.
         """
         clean_email = self.normalize_control_plane_email(email)
         clean_name = self._normalize_name(full_name)
@@ -111,9 +116,7 @@ class AdminUserService:
                 invited_by_admin_id=invited_by_admin_id,
             )
             await self.repository.add(admin_user)
-            await self.db.commit()
-            await self.db.refresh(admin_user)
-            return admin_user
+            return await self._persist(admin_user, commit=commit)
 
         except IntegrityError as exc:
             await self.db.rollback()
@@ -157,7 +160,12 @@ class AdminUserService:
         await self.db.refresh(admin_user)
         return admin_user
 
-    async def suspend_staff_user(self, admin_user_id: str) -> AdminUser:
+    async def suspend_staff_user(
+        self,
+        admin_user_id: str,
+        *,
+        commit: bool = True,
+    ) -> AdminUser:
         admin_user = await self._get_locked_admin(admin_user_id)
         if admin_user.status != AdminUserStatus.ACTIVE:
             raise AdminAuthError("Only active staff identities can be suspended.", 409)
@@ -169,20 +177,26 @@ class AdminUserService:
             .where(AdminSession.admin_user_id == admin_user_id, AdminSession.revoked_at.is_(None))
             .values(revoked_at=now)
         )
-        await self.db.commit()
-        await self.db.refresh(admin_user)
-        return admin_user
+        return await self._persist(admin_user, commit=commit)
 
-    async def reactivate_staff_user(self, admin_user_id: str) -> AdminUser:
+    async def reactivate_staff_user(
+        self,
+        admin_user_id: str,
+        *,
+        commit: bool = True,
+    ) -> AdminUser:
         admin_user = await self._get_locked_admin(admin_user_id)
         if admin_user.status != AdminUserStatus.SUSPENDED:
             raise AdminAuthError("Only suspended staff identities can be reactivated.", 409)
         admin_user.status = AdminUserStatus.ACTIVE
-        await self.db.commit()
-        await self.db.refresh(admin_user)
-        return admin_user
+        return await self._persist(admin_user, commit=commit)
 
-    async def disable_staff_user(self, admin_user_id: str) -> AdminUser:
+    async def disable_staff_user(
+        self,
+        admin_user_id: str,
+        *,
+        commit: bool = True,
+    ) -> AdminUser:
         admin_user = await self._get_locked_admin(admin_user_id)
         if admin_user.status == AdminUserStatus.DISABLED:
             raise AdminAuthError("Staff identity is already disabled.", 409)
@@ -194,11 +208,14 @@ class AdminUserService:
             .where(AdminSession.admin_user_id == admin_user_id, AdminSession.revoked_at.is_(None))
             .values(revoked_at=now)
         )
-        await self.db.commit()
-        await self.db.refresh(admin_user)
-        return admin_user
+        return await self._persist(admin_user, commit=commit)
 
-    async def unlock_staff_user(self, admin_user_id: str) -> AdminUser:
+    async def unlock_staff_user(
+        self,
+        admin_user_id: str,
+        *,
+        commit: bool = True,
+    ) -> AdminUser:
         """Clear a temporary password lock without changing the password."""
 
         admin_user = await self._get_locked_admin(admin_user_id)
@@ -216,11 +233,14 @@ class AdminUserService:
 
         credential.failed_attempts = 0
         credential.locked_until = None
-        await self.db.commit()
-        await self.db.refresh(admin_user)
-        return admin_user
+        return await self._persist(admin_user, commit=commit)
 
-    async def reset_staff_account(self, admin_user_id: str) -> AdminUser:
+    async def reset_staff_account(
+        self,
+        admin_user_id: str,
+        *,
+        commit: bool = True,
+    ) -> AdminUser:
         """Return a staff identity to the invitation state, discarding credentials.
 
         This is the controlled recovery path for a lost authenticator, lost
@@ -271,9 +291,7 @@ class AdminUserService:
         admin_user.suspended_at = None
         admin_user.disabled_at = None
 
-        await self.db.commit()
-        await self.db.refresh(admin_user)
-        return admin_user
+        return await self._persist(admin_user, commit=commit)
 
     async def list_staff(
         self,
@@ -292,6 +310,24 @@ class AdminUserService:
         admin_user = await self.repository.get_active(admin_user_id)
         if admin_user is None:
             raise AdminAuthError("Active staff identity not found.", 401)
+        return admin_user
+
+    async def _persist(
+        self,
+        admin_user: AdminUser,
+        *,
+        commit: bool,
+    ) -> AdminUser:
+        """Commit or flush a staff mutation under the caller's transaction.
+
+        Protected routes pass ``commit=False`` so the account change, step-up
+        proof consumption, and the route-level audit event commit together.
+        """
+        if commit:
+            await self.db.commit()
+        else:
+            await self.db.flush()
+        await self.db.refresh(admin_user)
         return admin_user
 
     async def _get_locked_admin(self, admin_user_id: str) -> AdminUser:

@@ -30,6 +30,7 @@ import {
   controlPlaneGetJson,
   controlPlanePostJson,
 } from '@/lib/control-plane-api';
+import { useControlPlaneStepUp } from './ControlPlaneStepUp';
 
 type StaffPrincipal = {
   id: string;
@@ -60,6 +61,22 @@ type RoleOption = {
   key: string;
   name: string;
   description: string;
+  is_system: boolean;
+  permissions: string[];
+};
+
+type StaffAccess = {
+  roles: string[];
+  permissions: string[];
+  platform: {
+    roles: string[];
+    permissions: string[];
+  };
+  workspaces: Array<{
+    workspace_id: string;
+    roles: string[];
+    permissions: string[];
+  }>;
 };
 
 type RoleAssignment = {
@@ -99,6 +116,41 @@ const STATUS_STYLES: Record<string, string> = {
   active: 'bg-leaf/20 text-text',
   suspended: 'bg-peach text-text',
   disabled: 'bg-danger/15 text-text',
+};
+
+const STAFF_ACTION_STEP_UP: Record<
+  string,
+  { purpose: string; label: (email: string) => string }
+> = {
+  'invitation/resend': {
+    purpose: 'staff.accounts.invitation.resend',
+    label: (email) => `resend the activation link to ${email}`,
+  },
+  reset: {
+    purpose: 'staff.accounts.reset',
+    label: (email) =>
+      `clear credentials for ${email} and send a new activation link`,
+  },
+  'password-reset': {
+    purpose: 'staff.credentials.reset',
+    label: (email) => `send a password reset link to ${email}`,
+  },
+  unlock: {
+    purpose: 'staff.credentials.unlock',
+    label: (email) => `clear the password lock for ${email}`,
+  },
+  suspend: {
+    purpose: 'security.accounts.suspend',
+    label: (email) => `suspend ${email} and end their sessions`,
+  },
+  reactivate: {
+    purpose: 'security.accounts.reinstate',
+    label: (email) => `restore access for ${email}`,
+  },
+  disable: {
+    purpose: 'security.accounts.disable',
+    label: (email) => `permanently disable ${email}`,
+  },
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -152,6 +204,12 @@ export function ControlPlaneStaffAccounts() {
   const [notice, setNotice] = useState('');
   const [actionKey, setActionKey] = useState('');
   const [reason, setReason] = useState('');
+  const [accessByAccount, setAccessByAccount] = useState<
+    Record<string, StaffAccess>
+  >({});
+  const [accessLoading, setAccessLoading] = useState('');
+  const [accessError, setAccessError] = useState('');
+  const stepUp = useControlPlaneStepUp();
 
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
@@ -179,7 +237,7 @@ export function ControlPlaneStaffAccounts() {
         const [roleList, assignmentList] = await Promise.all([
           controlPlaneGetJson<RoleOption[]>('/staff/roles'),
           controlPlaneGetJson<RoleAssignment[]>(
-            '/staff/roles/assignments',
+            '/staff/roles/assignments?active_only=true&limit=200',
           ),
         ]);
 
@@ -187,6 +245,14 @@ export function ControlPlaneStaffAccounts() {
           setRoles(roleList);
           setAssignments(assignmentList);
           setRolesAvailable(true);
+
+          if (roleList.length > 0) {
+            setInviteRole((current) =>
+              roleList.some((role) => role.key === current)
+                ? current
+                : roleList[0].key,
+            );
+          }
         }
       } catch {
         setRolesAvailable(false);
@@ -238,6 +304,13 @@ export function ControlPlaneStaffAccounts() {
     setInviteNotice('');
 
     try {
+      const proof = await stepUp.request({
+        purpose: 'staff.accounts.invite',
+        actionLabel: `invite ${inviteEmail.trim().toLowerCase()} as ${inviteRole}`,
+      });
+
+      if (!proof) return;
+
       const created = await controlPlanePostJson<StaffAccount>(
         '/staff/accounts/invite',
         {
@@ -246,6 +319,7 @@ export function ControlPlaneStaffAccounts() {
           role_key: inviteRole,
           reason: inviteReason.trim() || null,
         },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
 
       setInviteNotice(
@@ -282,9 +356,22 @@ export function ControlPlaneStaffAccounts() {
     setNotice('');
 
     try {
+      const protection = STAFF_ACTION_STEP_UP[action];
+      if (!protection) {
+        throw new Error(`Unsupported staff action: ${action}`);
+      }
+
+      const proof = await stepUp.request({
+        purpose: protection.purpose,
+        actionLabel: protection.label(account.email),
+      });
+
+      if (!proof) return;
+
       const result = await controlPlanePostJson<Message>(
         `/staff/accounts/${account.id}/${action}`,
         { reason: reason.trim() || null },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
 
       setNotice(`${label}: ${result.message}`);
@@ -315,12 +402,23 @@ export function ControlPlaneStaffAccounts() {
     setNotice('');
 
     try {
-      await controlPlanePostJson('/staff/roles/assignments', {
-        admin_user_id: account.id,
-        role_key: roleKey,
-        reason: effectiveReason,
-        scope_type: 'platform',
+      const proof = await stepUp.request({
+        purpose: 'staff.roles.manage',
+        actionLabel: `assign the ${roleKey} role to ${account.email}`,
       });
+
+      if (!proof) return;
+
+      await controlPlanePostJson(
+        '/staff/roles/assignments',
+        {
+          admin_user_id: account.id,
+          role_key: roleKey,
+          reason: effectiveReason,
+          scope_type: 'platform',
+        },
+        { 'X-Admin-Step-Up-Proof': proof },
+      );
 
       setNotice(`Role ${roleKey} assigned to ${account.email}.`);
       await loadAccounts();
@@ -358,9 +456,17 @@ export function ControlPlaneStaffAccounts() {
     setNotice('');
 
     try {
+      const proof = await stepUp.request({
+        purpose: 'staff.roles.manage',
+        actionLabel: `revoke the ${roleLabel} role from ${account.email}`,
+      });
+
+      if (!proof) return;
+
       await controlPlanePostJson(
         `/staff/roles/assignments/${assignment.id}/revoke`,
         { reason: effectiveReason },
+        { 'X-Admin-Step-Up-Proof': proof },
       );
 
       setNotice(`Revoked ${roleLabel} from ${account.email}.`);
@@ -371,6 +477,48 @@ export function ControlPlaneStaffAccounts() {
       setActionKey('');
     }
   }
+
+  async function toggleAccess(account: StaffAccount) {
+    setAccessError('');
+
+    if (accessByAccount[account.id]) {
+      setAccessByAccount((current) => {
+        const next = { ...current };
+        delete next[account.id];
+        return next;
+      });
+      return;
+    }
+
+    setAccessLoading(account.id);
+    try {
+      const result = await controlPlaneGetJson<{
+        access: StaffAccess;
+      }>(`/staff/roles/access/${account.id}`);
+
+      setAccessByAccount((current) => ({
+        ...current,
+        [account.id]: result.access,
+      }));
+    } catch (err) {
+      setAccessError(
+        readError(
+          err,
+          `We could not load effective access for ${account.email}.`,
+        ),
+      );
+    } finally {
+      setAccessLoading('');
+    }
+  }
+
+  const inviteRoleOptions =
+    roles.length > 0
+      ? roles.map((role) => ({
+          value: role.key,
+          label: role.name || role.key,
+        }))
+      : ROLE_OPTIONS;
 
   return (
     <PageContainer width="list">
@@ -396,6 +544,7 @@ export function ControlPlaneStaffAccounts() {
 
       {error && <Alert variant="error">{error}</Alert>}
       {notice && <Alert variant="success">{notice}</Alert>}
+      {accessError && <Alert variant="error">{accessError}</Alert>}
 
       <Card zone="calm" className="space-y-4">
         <div className="flex items-start gap-3">
@@ -449,7 +598,7 @@ export function ControlPlaneStaffAccounts() {
             <BaggSelect
               label="Role"
               value={inviteRole}
-              options={ROLE_OPTIONS}
+              options={inviteRoleOptions}
               onChange={setInviteRole}
               disabled={inviteBusy}
               required
@@ -665,6 +814,67 @@ export function ControlPlaneStaffAccounts() {
                     </div>
                   </div>
 
+                  <div className="mt-3 space-y-2">
+                    <button
+                      type="button"
+                      className="text-caption font-bold underline disabled:opacity-50"
+                      aria-expanded={Boolean(
+                        accessByAccount[account.id],
+                      )}
+                      disabled={accessLoading === account.id}
+                      onClick={() => void toggleAccess(account)}
+                    >
+                      {accessLoading === account.id
+                        ? 'Loading effective access…'
+                        : accessByAccount[account.id]
+                          ? 'Hide effective access'
+                          : 'View effective access'}
+                    </button>
+
+                    {accessByAccount[account.id] && (
+                      <div className="space-y-2 border-brut-thin border-ink bg-surface-tint p-3 text-caption">
+                        <p>
+                          <span className="font-bold">
+                            Platform roles:
+                          </span>{' '}
+                          {accessByAccount[account.id].platform.roles
+                            .length > 0
+                            ? accessByAccount[
+                                account.id
+                              ].platform.roles.join(', ')
+                            : 'None'}
+                        </p>
+                        <p>
+                          <span className="font-bold">
+                            Platform permissions:
+                          </span>{' '}
+                          {accessByAccount[account.id].platform
+                            .permissions.length > 0
+                            ? accessByAccount[
+                                account.id
+                              ].platform.permissions.join(', ')
+                            : 'None'}
+                        </p>
+                        <p>
+                          <span className="font-bold">
+                            Workspace grants:
+                          </span>{' '}
+                          {accessByAccount[account.id].workspaces
+                            .length > 0
+                            ? accessByAccount[
+                                account.id
+                              ].workspaces
+                                .map(
+                                  (grant) =>
+                                    `${grant.workspace_id} (${grant.roles.join(', ')})`,
+                                )
+                                .join('; ')
+                            : 'None'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
                   {!isSelf && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {(account.status === 'invited' ||
@@ -830,6 +1040,7 @@ export function ControlPlaneStaffAccounts() {
           </ul>
         )}
       </Card>
+      {stepUp.dialog}
     </PageContainer>
   );
 }

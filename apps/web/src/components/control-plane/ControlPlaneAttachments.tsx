@@ -29,6 +29,7 @@ import {
   controlPlaneGetJson,
   controlPlanePostJson,
 } from '@/lib/control-plane-api';
+import { useControlPlaneStepUp } from './ControlPlaneStepUp';
 
 type AttachmentItem = {
   id: string;
@@ -88,6 +89,7 @@ export function ControlPlaneAttachments() {
   const [busyKey, setBusyKey] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const stepUp = useControlPlaneStepUp();
 
   const loadAttachments = useCallback(async () => {
     setLoading(true);
@@ -139,6 +141,25 @@ export function ControlPlaneAttachments() {
     setNotice('');
 
     try {
+      const purpose =
+        action === 'quarantine'
+          ? 'attachments.quarantine'
+          : action === 'release'
+            ? 'attachments.release'
+            : 'attachments.policy.manage';
+
+      const proof = await stepUp.request({
+        purpose,
+        actionLabel:
+          action === 'quarantine'
+            ? `quarantine ${attachment.filename}`
+            : action === 'release'
+              ? `release ${attachment.filename} from quarantine`
+              : `change the access policy for ${attachment.filename}`,
+      });
+
+      if (!proof) return;
+
       const body =
         action === 'policy'
           ? {
@@ -151,6 +172,7 @@ export function ControlPlaneAttachments() {
       await controlPlanePostJson(
         `/attachments/${attachment.id}/${action}`,
         body,
+        { 'X-Admin-Step-Up-Proof': proof },
       );
       setNotice(
         action === 'quarantine'
@@ -358,6 +380,7 @@ export function ControlPlaneAttachments() {
           </ul>
         )}
       </Card>
+      {stepUp.dialog}
     </PageContainer>
   );
 }

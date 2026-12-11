@@ -176,5 +176,37 @@ describe('DataTable', () => {
       renderTable({ onRowClick: vi.fn() });
       expect(firstRow()).toHaveAccessibleName('Open record');
     });
+
+    it('lets a page name each row so rows can be told apart', () => {
+      renderTable({ onRowClick: vi.fn(), rowLabel: (row) => `Open ${row.number}` });
+      expect(firstRow()).toHaveAccessibleName('Open INV-1');
+    });
+  });
+
+  describe('a real link in the naming column', () => {
+    const linked: ColumnDef<Row>[] = [{ ...COLUMNS[0], linkToRow: true }, COLUMNS[1]];
+
+    it('is a link to the record, so it can be opened in a new tab or copied', () => {
+      renderTable({ columns: linked, getRowHref: (row) => `/invoices/${row.id}` });
+
+      const link = within(table()).getByRole('link', { name: 'INV-1' });
+      expect(link.getAttribute('href')).toBe('/invoices/a');
+    });
+
+    it('leaves the click to the link instead of also pushing the route', () => {
+      renderTable({ columns: linked, getRowHref: (row) => `/invoices/${row.id}` });
+
+      fireEvent.click(within(table()).getByRole('link', { name: 'INV-1' }));
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it('does nothing unless the column asks for it and the row has a link', () => {
+      const { unmount } = renderTable({ getRowHref: (row) => `/invoices/${row.id}` });
+      expect(within(table()).queryByRole('link')).toBeNull();
+      unmount();
+
+      renderTable({ columns: linked });
+      expect(within(table()).queryByRole('link')).toBeNull();
+    });
   });
 });

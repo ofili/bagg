@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  ControlPlaneApiError,
+  controlPlaneDownload,
   controlPlaneGetJson,
+  controlPlaneGetJsonWithTotal,
+  controlPlanePatchJson,
   controlPlanePostJson,
   controlPlaneRequest,
 } from '@/lib/control-plane-api';
@@ -179,5 +181,77 @@ describe('Control Plane API boundary', () => {
     );
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('sends PATCH bodies as JSON', async () => {
+    const fetchMock = mockFetch([
+      {
+        match: 'PATCH /api/control/v1/settings',
+        respond: () => ({ session_hours: 24 }),
+      },
+    ]);
+
+    await controlPlanePatchJson('/settings', {
+      session_hours: 24,
+      reason: 'Tighten staff session policy.',
+    });
+
+    const init = fetchMock.calls[0].init;
+    const headers = new Headers(init?.headers);
+
+    expect(init?.method).toBe('PATCH');
+    expect(headers.get('Content-Type')).toBe('application/json');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      session_hours: 24,
+      reason: 'Tighten staff session policy.',
+    });
+  });
+
+  it('reads the total count from list responses', async () => {
+    mockFetch([
+      {
+        match: 'GET /api/control/v1/audit',
+        respond: () =>
+          new Response(JSON.stringify([{ id: 'event-1' }]), {
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Total-Count': '37',
+            },
+          }),
+      },
+    ]);
+
+    const result = await controlPlaneGetJsonWithTotal<
+      Array<{ id: string }>
+    >('/audit?limit=25');
+
+    expect(result.data).toEqual([{ id: 'event-1' }]);
+    expect(result.total).toBe(37);
+  });
+
+  it('downloads CSV exports with the attachment filename', async () => {
+    const fetchMock = mockFetch([
+      {
+        match: 'GET /api/control/v1/audit/export',
+        respond: () =>
+          new Response('id,action\n1,test.event', {
+            headers: {
+              'Content-Type': 'text/csv',
+              'Content-Disposition':
+                'attachment; filename="platform-audit.csv"',
+            },
+          }),
+      },
+    ]);
+
+    const result = await controlPlaneDownload(
+      '/audit/export?outcome=success',
+    );
+
+    const headers = new Headers(fetchMock.calls[0].init?.headers);
+
+    expect(headers.get('Accept')).toBe('text/csv');
+    expect(result.filename).toBe('platform-audit.csv');
+    expect(await result.blob.text()).toBe('id,action\n1,test.event');
   });
 });

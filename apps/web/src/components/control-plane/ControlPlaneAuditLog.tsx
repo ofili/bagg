@@ -1,20 +1,33 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { FileSearch, Loader2, RefreshCw } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+} from 'react';
+import {
+  Download,
+  FileSearch,
+  Loader2,
+  RefreshCw,
+} from 'lucide-react';
 
 import {
   Alert,
   BaggSelect,
   Button,
   Card,
+  DateField,
   PageContainer,
   PageHeader,
+  Pagination,
   TextField,
 } from '@/components/ui';
 import {
   ControlPlaneApiError,
-  controlPlaneGetJson,
+  controlPlaneDownload,
+  controlPlaneGetJsonWithTotal,
 } from '@/lib/control-plane-api';
 
 type AuditEvent = {
@@ -31,6 +44,30 @@ type AuditEvent = {
   occurred_at: string;
 };
 
+type AuditFilters = {
+  action: string;
+  outcome: string;
+  targetType: string;
+  targetId: string;
+  actorType: string;
+  actorId: string;
+  correlationId: string;
+  fromDate: string;
+  toDate: string;
+};
+
+const EMPTY_FILTERS: AuditFilters = {
+  action: '',
+  outcome: '',
+  targetType: '',
+  targetId: '',
+  actorType: '',
+  actorId: '',
+  correlationId: '',
+  fromDate: '',
+  toDate: '',
+};
+
 const OUTCOME_OPTIONS = [
   { value: '', label: 'All outcomes' },
   { value: 'success', label: 'Success' },
@@ -39,42 +76,166 @@ const OUTCOME_OPTIONS = [
   { value: 'partial', label: 'Partial' },
 ];
 
+const ACTOR_TYPE_OPTIONS = [
+  { value: '', label: 'All actors' },
+  { value: 'admin', label: 'Staff admin' },
+  { value: 'system', label: 'System' },
+  { value: 'service', label: 'Service' },
+];
+
+function buildAuditParams(filters: AuditFilters): URLSearchParams {
+  const params = new URLSearchParams();
+
+  if (filters.action.trim()) {
+    params.set('action', filters.action.trim());
+  }
+  if (filters.outcome) params.set('outcome', filters.outcome);
+  if (filters.targetType.trim()) {
+    params.set('target_type', filters.targetType.trim());
+  }
+  if (filters.targetId.trim()) {
+    params.set('target_id', filters.targetId.trim());
+  }
+  if (filters.actorType) params.set('actor_type', filters.actorType);
+  if (filters.actorId.trim()) {
+    params.set('actor_id', filters.actorId.trim());
+  }
+  if (filters.correlationId.trim()) {
+    params.set('correlation_id', filters.correlationId.trim());
+  }
+  if (filters.fromDate) params.set('from_date', filters.fromDate);
+  if (filters.toDate) params.set('to_date', filters.toDate);
+
+  return params;
+}
+
+function saveBlob(blob: Blob, filename: string) {
+  if (
+    typeof URL.createObjectURL !== 'function' ||
+    typeof document === 'undefined'
+  ) {
+    return;
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  if (typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function ControlPlaneAuditLog() {
   const [events, setEvents] = useState<AuditEvent[]>([]);
-  const [outcomeFilter, setOutcomeFilter] = useState('');
-  const [actionFilter, setActionFilter] = useState('');
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
+  const [draftFilters, setDraftFilters] =
+    useState<AuditFilters>(EMPTY_FILTERS);
+  const [appliedFilters, setAppliedFilters] =
+    useState<AuditFilters>(EMPTY_FILTERS);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
-  const loadAudit = useCallback(async () => {
-    setLoading(true);
+  const loadAudit = useCallback(
+    async (
+      filters: AuditFilters,
+      targetPage: number,
+      targetPerPage: number,
+    ) => {
+      setLoading(true);
+      setError('');
+
+      try {
+        const params = buildAuditParams(filters);
+        params.set('limit', String(targetPerPage));
+        params.set(
+          'offset',
+          String((targetPage - 1) * targetPerPage),
+        );
+
+        const result = await controlPlaneGetJsonWithTotal<
+          AuditEvent[]
+        >(`/audit?${params.toString()}`);
+
+        setEvents(result.data);
+        setTotal(result.total ?? result.data.length);
+      } catch (err) {
+        setError(
+          err instanceof ControlPlaneApiError
+            ? err.message
+            : 'We could not load platform audit events.',
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void loadAudit(appliedFilters, page, perPage);
+  }, [appliedFilters, loadAudit, page, perPage]);
+
+  function updateFilter<K extends keyof AuditFilters>(
+    key: K,
+    value: AuditFilters[K],
+  ) {
+    setDraftFilters((current) => ({ ...current, [key]: value }));
+  }
+
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNotice('');
+    setPage(1);
+    setAppliedFilters({ ...draftFilters });
+  }
+
+  function resetFilters() {
+    setNotice('');
+    setDraftFilters(EMPTY_FILTERS);
+    setAppliedFilters(EMPTY_FILTERS);
+    setPage(1);
+  }
+
+  async function exportAudit() {
+    if (exporting) return;
+
+    setExporting(true);
     setError('');
+    setNotice('');
 
     try {
-      const params = new URLSearchParams();
-      if (outcomeFilter) params.set('outcome', outcomeFilter);
-      if (actionFilter.trim()) {
-        params.set('action', actionFilter.trim());
-      }
-      const query = params.toString() ? `?${params.toString()}` : '';
-      const result = await controlPlaneGetJson<AuditEvent[]>(
-        `/audit${query}`,
+      const params = buildAuditParams(appliedFilters);
+      const query = params.toString();
+      const { blob, filename } = await controlPlaneDownload(
+        `/audit/export${query ? `?${query}` : ''}`,
       );
-      setEvents(result);
+
+      saveBlob(blob, filename);
+      setNotice(
+        'Audit export prepared. The download is recorded in the platform audit log.',
+      );
+      await loadAudit(appliedFilters, page, perPage);
     } catch (err) {
       setError(
         err instanceof ControlPlaneApiError
           ? err.message
-          : 'We could not load platform audit events.',
+          : 'We could not export platform audit events.',
       );
     } finally {
-      setLoading(false);
+      setExporting(false);
     }
-  }, [actionFilter, outcomeFilter]);
+  }
 
-  useEffect(() => {
-    void loadAudit();
-  }, [loadAudit]);
+  const totalPages = Math.max(1, Math.ceil(total / perPage));
 
   return (
     <PageContainer width="list">
@@ -86,7 +247,7 @@ export function ControlPlaneAuditLog() {
           <Button
             type="button"
             variant="outline"
-            onClick={() => void loadAudit()}
+            onClick={() => void loadAudit(appliedFilters, page, perPage)}
             disabled={loading}
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -96,26 +257,128 @@ export function ControlPlaneAuditLog() {
       />
 
       {error && <Alert variant="error">{error}</Alert>}
+      {notice && <Alert variant="success">{notice}</Alert>}
 
       <Card zone="calm" className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
-            id="audit-action-filter"
-            label="Filter by exact action"
-            optional
-            placeholder="e.g. admin.staff.invited"
-            value={actionFilter}
-            onChange={(event) => setActionFilter(event.target.value)}
-          />
+        <form onSubmit={applyFilters} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              id="audit-action-filter"
+              label="Exact action"
+              optional
+              placeholder="e.g. admin.staff.invited"
+              value={draftFilters.action}
+              onChange={(event) =>
+                updateFilter('action', event.target.value)
+              }
+            />
 
-          <BaggSelect
-            label="Outcome"
-            value={outcomeFilter}
-            options={OUTCOME_OPTIONS}
-            onChange={setOutcomeFilter}
-            disabled={loading}
-          />
-        </div>
+            <BaggSelect
+              label="Outcome"
+              value={draftFilters.outcome}
+              options={OUTCOME_OPTIONS}
+              onChange={(value) => updateFilter('outcome', value)}
+              disabled={loading}
+            />
+
+            <TextField
+              id="audit-target-type-filter"
+              label="Target type"
+              optional
+              placeholder="e.g. workspace"
+              value={draftFilters.targetType}
+              onChange={(event) =>
+                updateFilter('targetType', event.target.value)
+              }
+            />
+
+            <TextField
+              id="audit-target-id-filter"
+              label="Target ID"
+              optional
+              value={draftFilters.targetId}
+              onChange={(event) =>
+                updateFilter('targetId', event.target.value)
+              }
+            />
+
+            <BaggSelect
+              label="Actor type"
+              value={draftFilters.actorType}
+              options={ACTOR_TYPE_OPTIONS}
+              onChange={(value) => updateFilter('actorType', value)}
+              disabled={loading}
+            />
+
+            <TextField
+              id="audit-actor-id-filter"
+              label="Actor ID"
+              optional
+              value={draftFilters.actorId}
+              onChange={(event) =>
+                updateFilter('actorId', event.target.value)
+              }
+            />
+
+            <TextField
+              id="audit-correlation-filter"
+              label="Correlation ID"
+              optional
+              value={draftFilters.correlationId}
+              onChange={(event) =>
+                updateFilter('correlationId', event.target.value)
+              }
+            />
+
+            <div className="grid grid-cols-2 gap-3">
+              <DateField
+                id="audit-from-date"
+                label="From"
+                optional
+                value={draftFilters.fromDate}
+                onChange={(event) =>
+                  updateFilter('fromDate', event.target.value)
+                }
+                disabled={loading}
+              />
+
+              <DateField
+                id="audit-to-date"
+                label="To"
+                optional
+                value={draftFilters.toDate}
+                onChange={(event) =>
+                  updateFilter('toDate', event.target.value)
+                }
+                disabled={loading}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={loading}>
+              Apply filters
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={resetFilters}
+              disabled={loading}
+            >
+              Reset
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              loading={exporting}
+              disabled={loading || exporting}
+              onClick={() => void exportAudit()}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Export CSV
+            </Button>
+          </div>
+        </form>
 
         {loading ? (
           <p className="flex items-center gap-2 text-body text-text-muted">
@@ -131,38 +394,60 @@ export function ControlPlaneAuditLog() {
             No platform audit events match this filter.
           </p>
         ) : (
-          <ul className="space-y-2">
-            {events.map((event) => (
-              <li
-                key={event.id}
-                className="border-brut-thin border-ink bg-surface p-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-extrabold">{event.action}</p>
-                  <span className="border-brut-thin border-ink bg-surface-tint px-2 py-0.5 text-caption font-bold uppercase">
-                    {event.outcome}
-                  </span>
-                </div>
-                <p className="text-caption text-text-soft">
-                  Target: {event.target_type} ({event.target_id}) ·
-                  Actor: {event.actor_type}
-                  {event.actor_id ? ` (${event.actor_id})` : ''}
-                </p>
-                {event.reason && (
-                  <p className="text-body text-text">
-                    Reason: {event.reason}
+          <>
+            <p className="text-caption text-text-muted">
+              {total} matching{' '}
+              {total === 1 ? 'event' : 'events'}.
+            </p>
+
+            <ul className="space-y-2">
+              {events.map((event) => (
+                <li
+                  key={event.id}
+                  className="border-brut-thin border-ink bg-surface p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-extrabold">{event.action}</p>
+                    <span className="border-brut-thin border-ink bg-surface-tint px-2 py-0.5 text-caption font-bold uppercase">
+                      {event.outcome}
+                    </span>
+                  </div>
+                  <p className="text-caption text-text-soft">
+                    Target: {event.target_type} ({event.target_id}) ·
+                    Actor: {event.actor_type}
+                    {event.actor_id ? ` (${event.actor_id})` : ''}
                   </p>
-                )}
-                <p className="text-caption text-text-muted">
-                  {new Date(event.occurred_at).toLocaleString('en-GB')}
-                  {event.correlation_id
-                    ? ` · Request ${event.correlation_id}`
-                    : ''}
-                </p>
-              </li>
-            ))}
-          </ul>
+                  {event.reason && (
+                    <p className="text-body text-text">
+                      Reason: {event.reason}
+                    </p>
+                  )}
+                  <p className="text-caption text-text-muted">
+                    {new Date(event.occurred_at).toLocaleString(
+                      'en-GB',
+                    )}
+                    {event.correlation_id
+                      ? ` · Request ${event.correlation_id}`
+                      : ''}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          perPage={perPage}
+          perPageOptions={[25, 50, 100]}
+          onPageChange={setPage}
+          onPerPageChange={(value) => {
+            setPerPage(value);
+            setPage(1);
+          }}
+        />
       </Card>
     </PageContainer>
   );

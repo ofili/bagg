@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -17,8 +17,8 @@ from app.domains.admin_auth.schemas import (
     StaffInviteRequest,
 )
 from app.domains.admin_auth.service import AdminAuthError, AdminUserService
+from app.domains.admin_auth.step_up import require_step_up
 from app.domains.control_plane.context import ControlRequestContext
-from app.domains.control_plane.rbac.dependencies import require_permission
 from app.domains.control_plane.rbac.models import (
     AdminRole,
     AdminRoleAssignment,
@@ -26,13 +26,30 @@ from app.domains.control_plane.rbac.models import (
 )
 from app.domains.control_plane.rbac.repository import RBACRepository
 from app.domains.control_plane.rbac.service import RBACError, assign_role
+from app.domains.control_plane.routes.permission_dependencies import (
+    staff_accounts_manage,
+)
+from app.domains.control_plane.services.staff_protection import (
+    ensure_not_final_platform_owner,
+)
 
 router = APIRouter(
     prefix="/control/v1/staff/accounts",
     tags=["Control Plane - Staff Accounts"],
 )
 
-require_staff_management = require_permission("staff.accounts.manage")
+_staff_accounts_invite_step_up = require_step_up("staff.accounts.invite")
+_staff_accounts_resend_step_up = require_step_up(
+    "staff.accounts.invitation.resend"
+)
+_staff_accounts_reset_step_up = require_step_up("staff.accounts.reset")
+_staff_credentials_reset_step_up = require_step_up("staff.credentials.reset")
+_staff_credentials_unlock_step_up = require_step_up("staff.credentials.unlock")
+_security_accounts_suspend_step_up = require_step_up("security.accounts.suspend")
+_security_accounts_reinstate_step_up = require_step_up(
+    "security.accounts.reinstate"
+)
+_security_accounts_disable_step_up = require_step_up("security.accounts.disable")
 
 
 def _raise_service_error(exc: AdminAuthError | RBACError) -> None:
@@ -110,51 +127,6 @@ async def _get_target(db: AsyncSession, admin_user_id: str) -> AdminUser:
     return admin
 
 
-async def _count_active_platform_owners(
-    db: AsyncSession,
-    *,
-    exclude_admin_id: str,
-) -> int:
-    now = datetime.now(UTC)
-    result = await db.execute(
-        select(func.count(func.distinct(AdminRoleAssignment.admin_user_id)))
-        .select_from(AdminRoleAssignment)
-        .join(AdminRole, AdminRole.id == AdminRoleAssignment.role_id)
-        .join(AdminUser, AdminUser.id == AdminRoleAssignment.admin_user_id)
-        .where(
-            AdminRole.key == "platform_owner",
-            AdminRole.is_active.is_(True),
-            AdminUser.status == AdminUserStatus.ACTIVE,
-            AdminUser.id != exclude_admin_id,
-            AdminRoleAssignment.revoked_at.is_(None),
-            or_(
-                AdminRoleAssignment.expires_at.is_(None),
-                AdminRoleAssignment.expires_at > now,
-            ),
-        )
-    )
-    return int(result.scalar_one())
-
-
-async def _ensure_not_final_owner(db: AsyncSession, admin_user_id: str) -> None:
-    roles = await RBACRepository(db).list_active_role_keys(
-        admin_user_id=admin_user_id,
-        scope_type="platform",
-    )
-    if "platform_owner" not in roles:
-        return
-
-    remaining = await _count_active_platform_owners(
-        db,
-        exclude_admin_id=admin_user_id,
-    )
-    if remaining == 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="The final active Platform Owner cannot be suspended or disabled.",
-        )
-
-
 async def _preflight_role(
     db: AsyncSession,
     *,
@@ -201,7 +173,7 @@ async def list_staff_accounts(
         pattern="^(invited|pending_activation|active|suspended|disabled)$",
     ),
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_staff_management),
+    context: ControlRequestContext = Depends(staff_accounts_manage),
 ):
     staff = await AdminUserService(db).list_staff(
         limit=limit,
@@ -221,7 +193,8 @@ async def invite_staff_account(
     payload: StaffInviteRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_staff_management),
+    context: ControlRequestContext = Depends(staff_accounts_manage),
+    _step_up: ControlRequestContext = Depends(_staff_accounts_invite_step_up),
 ):
     role_key = (payload.role_key or "support").strip().lower()
     reason = (payload.reason or f"Invited as {role_key}.").strip()
@@ -233,6 +206,7 @@ async def invite_staff_account(
             email=str(payload.email),
             full_name=payload.full_name,
             invited_by_admin_id=context.staff.id,
+            commit=False,
         )
         await assign_role(
             db,
@@ -243,10 +217,10 @@ async def invite_staff_account(
             allow_invited_target=True,
             correlation_id=context.correlation_id,
         )
-        await db.commit()
         await AdminAuthenticationService(db).issue_invitation(
             admin,
             actor_id=context.staff.id,
+            commit=False,
         )
     except (AdminAuthError, RBACError) as exc:
         await db.rollback()
@@ -273,20 +247,26 @@ async def resend_staff_invitation(
     payload: StaffAccountActionRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_staff_management),
+    context: ControlRequestContext = Depends(staff_accounts_manage),
+    _step_up: ControlRequestContext = Depends(_staff_accounts_resend_step_up),
 ):
     admin = await _get_target(db, admin_user_id)
     auth_service = AdminAuthenticationService(db)
 
     try:
         if admin.status == AdminUserStatus.INVITED:
-            await auth_service.issue_invitation(admin, actor_id=context.staff.id)
+            await auth_service.issue_invitation(
+                admin,
+                actor_id=context.staff.id,
+                commit=False,
+            )
         elif admin.status == AdminUserStatus.PENDING_ACTIVATION:
-            await AdminUserService(db).reset_staff_account(admin.id)
+            await AdminUserService(db).reset_staff_account(admin.id, commit=False)
             await auth_service.issue_invitation(
                 admin,
                 actor_id=context.staff.id,
                 reissued=True,
+                commit=False,
             )
         else:
             raise HTTPException(
@@ -297,6 +277,7 @@ async def resend_staff_invitation(
                 ),
             )
     except AdminAuthError as exc:
+        await db.rollback()
         _raise_service_error(exc)
 
     await record_admin_auth_event(
@@ -320,7 +301,8 @@ async def reset_staff_account(
     payload: StaffAccountActionRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_staff_management),
+    context: ControlRequestContext = Depends(staff_accounts_manage),
+    _step_up: ControlRequestContext = Depends(_staff_accounts_reset_step_up),
 ):
     if admin_user_id == context.staff.id:
         raise HTTPException(
@@ -328,13 +310,23 @@ async def reset_staff_account(
             detail="Use your own security settings to change your credentials.",
         )
 
-    await _ensure_not_final_owner(db, admin_user_id)
+    await ensure_not_final_platform_owner(db, admin_user_id)
 
     admin = await _get_target(db, admin_user_id)
 
     try:
-        admin = await AdminUserService(db).reset_staff_account(admin.id)
+        admin = await AdminUserService(db).reset_staff_account(
+            admin.id,
+            commit=False,
+        )
+        await AdminAuthenticationService(db).issue_invitation(
+            admin,
+            actor_id=context.staff.id,
+            reissued=True,
+            commit=False,
+        )
     except AdminAuthError as exc:
+        await db.rollback()
         _raise_service_error(exc)
 
     await record_admin_auth_event(
@@ -348,15 +340,6 @@ async def reset_staff_account(
     )
     await db.commit()
 
-    try:
-        await AdminAuthenticationService(db).issue_invitation(
-            admin,
-            actor_id=context.staff.id,
-            reissued=True,
-        )
-    except AdminAuthError as exc:
-        _raise_service_error(exc)
-
     _no_store(response)
     return AdminAuthMessage(
         message="Staff credentials were cleared and a fresh activation link was sent."
@@ -369,7 +352,8 @@ async def send_staff_password_reset(
     payload: StaffAccountActionRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_staff_management),
+    context: ControlRequestContext = Depends(staff_accounts_manage),
+    _step_up: ControlRequestContext = Depends(_staff_credentials_reset_step_up),
 ):
     try:
         await AdminAuthenticationService(db).send_password_reset(
@@ -391,10 +375,14 @@ async def unlock_staff_account(
     payload: StaffAccountActionRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_staff_management),
+    context: ControlRequestContext = Depends(staff_accounts_manage),
+    _step_up: ControlRequestContext = Depends(_staff_credentials_unlock_step_up),
 ):
     try:
-        admin = await AdminUserService(db).unlock_staff_user(admin_user_id)
+        admin = await AdminUserService(db).unlock_staff_user(
+            admin_user_id,
+            commit=False,
+        )
     except AdminAuthError as exc:
         _raise_service_error(exc)
 
@@ -419,7 +407,8 @@ async def suspend_staff_account(
     payload: StaffAccountActionRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_staff_management),
+    context: ControlRequestContext = Depends(staff_accounts_manage),
+    _step_up: ControlRequestContext = Depends(_security_accounts_suspend_step_up),
 ):
     if admin_user_id == context.staff.id:
         raise HTTPException(
@@ -427,10 +416,13 @@ async def suspend_staff_account(
             detail="You cannot suspend your own staff identity.",
         )
 
-    await _ensure_not_final_owner(db, admin_user_id)
+    await ensure_not_final_platform_owner(db, admin_user_id)
 
     try:
-        admin = await AdminUserService(db).suspend_staff_user(admin_user_id)
+        admin = await AdminUserService(db).suspend_staff_user(
+            admin_user_id,
+            commit=False,
+        )
     except AdminAuthError as exc:
         _raise_service_error(exc)
 
@@ -455,10 +447,14 @@ async def reactivate_staff_account(
     payload: StaffAccountActionRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_staff_management),
+    context: ControlRequestContext = Depends(staff_accounts_manage),
+    _step_up: ControlRequestContext = Depends(_security_accounts_reinstate_step_up),
 ):
     try:
-        admin = await AdminUserService(db).reactivate_staff_user(admin_user_id)
+        admin = await AdminUserService(db).reactivate_staff_user(
+            admin_user_id,
+            commit=False,
+        )
     except AdminAuthError as exc:
         _raise_service_error(exc)
 
@@ -474,7 +470,9 @@ async def reactivate_staff_account(
     await db.commit()
 
     _no_store(response)
-    return AdminAuthMessage(message="Staff access has been reactivated. They must sign in again.")
+    return AdminAuthMessage(
+        message="Staff access has been reactivated. They must sign in again."
+    )
 
 
 @router.post("/{admin_user_id}/disable", response_model=AdminAuthMessage)
@@ -483,7 +481,8 @@ async def disable_staff_account(
     payload: StaffAccountActionRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(require_staff_management),
+    context: ControlRequestContext = Depends(staff_accounts_manage),
+    _step_up: ControlRequestContext = Depends(_security_accounts_disable_step_up),
 ):
     if admin_user_id == context.staff.id:
         raise HTTPException(
@@ -491,10 +490,13 @@ async def disable_staff_account(
             detail="You cannot disable your own staff identity.",
         )
 
-    await _ensure_not_final_owner(db, admin_user_id)
+    await ensure_not_final_platform_owner(db, admin_user_id)
 
     try:
-        admin = await AdminUserService(db).disable_staff_user(admin_user_id)
+        admin = await AdminUserService(db).disable_staff_user(
+            admin_user_id,
+            commit=False,
+        )
     except AdminAuthError as exc:
         _raise_service_error(exc)
 

@@ -496,15 +496,11 @@ export default function InvoicesPage() {
       header: 'Invoice',
       align: 'left',
       sortable: true,
+      linkToRow: true,
       render: (invoice) => (
-        <Money
-          amountMinor={Math.max(
-            0,
-            invoice.remaining_minor ?? invoice.balance_due_minor ?? 0,
-          )}
-          currency={invoice.currency}
-          hideCurrencyCode
-        />
+        <span className="font-black text-ink">
+          {invoice.invoice_number || 'Draft'}
+        </span>
       ),
     },
     {
@@ -763,6 +759,7 @@ export default function InvoicesPage() {
           tableClassName="min-w-[900px]"
           caption="Invoices table"
           getRowHref={(invoice) => `/invoices/${encodeURIComponent(invoice.id)}`}
+          rowLabel={(invoice) => `Open ${invoice.invoice_number || 'draft invoice'}`}
         />
       )}
 

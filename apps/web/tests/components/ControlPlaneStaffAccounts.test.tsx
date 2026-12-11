@@ -5,6 +5,7 @@ import { ControlPlaneStaffAccounts } from '@/components/control-plane/ControlPla
 
 import { json, mockFetch } from '../helpers/fetch';
 import { resetNavigation } from '../helpers/navigation';
+import { completeStepUp, stepUpRoutes } from '../helpers/step-up';
 
 vi.mock('next/navigation', async () =>
   (await import('../helpers/navigation')).navigationMock,
@@ -109,6 +110,7 @@ describe('ControlPlaneStaffAccounts', () => {
           full_name: 'New Staff',
         }),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneStaffAccounts />);
@@ -122,6 +124,8 @@ describe('ControlPlaneStaffAccounts', () => {
       target: { value: 'New Staff' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Send invitation/ }));
+
+    await completeStepUp();
 
     expect(
       await screen.findByText(/Invitation sent to new-staff@bagg\.app/),
@@ -150,6 +154,7 @@ describe('ControlPlaneStaffAccounts', () => {
         match: 'POST /api/control/v1/staff/accounts/staff-support/suspend',
         respond: () => ({ message: 'Staff access has been suspended.' }),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneStaffAccounts />);
@@ -160,6 +165,8 @@ describe('ControlPlaneStaffAccounts', () => {
     expect(window.confirm).toHaveBeenCalledWith(
       'Suspend support@bagg.app? Their sessions will end immediately.',
     );
+
+    await completeStepUp();
 
     expect(
       await screen.findByText(
@@ -174,6 +181,17 @@ describe('ControlPlaneStaffAccounts', () => {
           call.url.startsWith('/api/control/v1/staff/accounts'),
       ).length,
     ).toBeGreaterThanOrEqual(2);
+
+    const suspendCall = fetchMock.calls.find(
+      (call) =>
+        call.url ===
+        '/api/control/v1/staff/accounts/staff-support/suspend',
+    );
+    expect(
+      new Headers(suspendCall?.init?.headers).get(
+        'X-Admin-Step-Up-Proof',
+      ),
+    ).toBeTruthy();
   });
 
   it('shows the server reason when an action is refused', async () => {
@@ -187,6 +205,7 @@ describe('ControlPlaneStaffAccounts', () => {
             409,
           ),
       },
+      ...stepUpRoutes(),
     ]);
 
     render(<ControlPlaneStaffAccounts />);
@@ -196,10 +215,89 @@ describe('ControlPlaneStaffAccounts', () => {
       screen.getByRole('button', { name: 'Reactivate' }),
     );
 
+    await completeStepUp();
+
     expect(
       await screen.findByText(
         'The final active Platform Owner cannot be suspended or disabled.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('uses database roles for invites and shows effective staff access', async () => {
+    mockFetch([
+      ...baseRoutes(),
+      {
+        match: 'GET /api/control/v1/staff/roles/access/staff-support',
+        respond: () => ({
+          access: {
+            roles: ['support'],
+            permissions: ['workspaces.read'],
+            platform: {
+              roles: ['support'],
+              permissions: ['workspaces.read'],
+            },
+            workspaces: [
+              {
+                workspace_id: 'ws-1',
+                roles: ['support'],
+                permissions: ['workspaces.read'],
+              },
+            ],
+          },
+        }),
+      },
+      {
+        match: 'GET /api/control/v1/staff/roles/assignments',
+        respond: () => [],
+      },
+      {
+        match: 'GET /api/control/v1/staff/roles',
+        respond: () => [
+          {
+            id: 'role-support',
+            key: 'support',
+            name: 'Customer Operations',
+            description: 'Customer support.',
+            is_system: true,
+            permissions: ['workspaces.read'],
+          },
+          {
+            id: 'role-auditor',
+            key: 'custom_auditor',
+            name: 'Custom Auditor',
+            description: 'Read-only auditor created in the database.',
+            is_system: false,
+            permissions: ['audit.platform.read'],
+          },
+        ],
+      },
+    ]);
+
+    render(<ControlPlaneStaffAccounts />);
+
+    await screen.findByText('support@bagg.app');
+
+    fireEvent.click(
+      screen.getByRole('combobox', { name: 'Role' }),
+    );
+
+    expect(
+      screen.getByRole('option', { name: 'Custom Auditor' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('option', { name: 'Customer Operations' }),
+    );
+
+    fireEvent.click(
+      screen.getAllByRole('button', {
+        name: 'View effective access',
+      })[0],
+    );
+
+    expect(await screen.findByText(/Workspace grants:/)).toBeInTheDocument();
+    expect(screen.getByText(/ws-1 \(support\)/)).toBeInTheDocument();
+    expect(screen.getByText(/workspaces\.read/)).toBeInTheDocument();
   });
 });

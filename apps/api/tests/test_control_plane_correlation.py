@@ -8,7 +8,7 @@ from app.domains.audit.repository import AuditRepository
 from app.domains.auth.models import User
 from app.domains.workspaces.models import Workspace
 from app.main import app
-from tests.helpers import authenticate_staff
+from tests.helpers import authenticate_staff, create_step_up_proof
 
 
 async def create_workspace(db_session):
@@ -42,7 +42,7 @@ async def test_entitlement_grant_and_revoke_persist_request_correlation_ids(
         transport=ASGITransport(app=app),
         base_url="http://test",
     ) as client:
-        await authenticate_staff(
+        staff = await authenticate_staff(
             client,
             email,
             db=db_session,
@@ -50,7 +50,14 @@ async def test_entitlement_grant_and_revoke_persist_request_correlation_ids(
 
         grant_response = await client.post(
             f"/control/v1/workspaces/{workspace.id}/entitlement-overrides",
-            headers={"X-Request-ID": grant_request_id},
+            headers={
+                "X-Request-ID": grant_request_id,
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "entitlements.grant",
+                ),
+            },
             json={
                 "entitlement_key": "invoices.recurring.enabled",
                 "override_value": True,
@@ -67,7 +74,14 @@ async def test_entitlement_grant_and_revoke_persist_request_correlation_ids(
                 f"/control/v1/workspaces/{workspace.id}"
                 f"/entitlement-overrides/{override_id}/revoke"
             ),
-            headers={"X-Request-ID": revoke_request_id},
+            headers={
+                "X-Request-ID": revoke_request_id,
+                "X-Admin-Step-Up-Proof": await create_step_up_proof(
+                    client,
+                    staff.id,
+                    "entitlements.revoke",
+                ),
+            },
             json={
                 "reason": "Correlation propagation test completed.",
             },
