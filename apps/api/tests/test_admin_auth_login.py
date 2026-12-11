@@ -1,7 +1,9 @@
+
 """Staff login, MFA challenge, replay, and recovery-code regressions."""
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -27,6 +29,7 @@ from app.domains.admin_auth.crypto import (
 )
 from app.domains.admin_auth.dependencies import ADMIN_SESSION_COOKIE_NAME
 from app.domains.admin_auth.models import AdminUser, AdminUserStatus
+from app.domains.admin_auth.security_settings import AdminSecuritySetting
 from app.main import app
 
 PASSWORD = "correct horse battery staple"
@@ -167,6 +170,73 @@ async def test_login_completes_mfa_and_consumes_challenge():
         )
 
         assert len(sessions) == 1
+
+
+@pytest.mark.asyncio
+async def test_login_cookie_max_age_matches_configured_session_lifetime():
+    """The browser cookie must expire with the persisted staff session."""
+
+    # Configure a 12-hour effective session lifetime.
+    async with AsyncSessionLocal() as db:
+        db.add(
+            AdminSecuritySetting(
+                key="session_hours",
+                value=12,
+            )
+        )
+        await db.commit()
+
+    admin_id, email, secret = await _create_staff()
+
+    async with _client() as client:
+        challenge_token = await _begin_login(client, email)
+
+        response = await client.post(
+            "/control/v1/auth/login/mfa",
+            json={
+                "challenge_token": challenge_token,
+                "code": totp_code(secret, totp_counter()),
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.json()["id"] == admin_id
+
+        set_cookie_header = response.headers.get("set-cookie")
+        assert set_cookie_header is not None
+
+        max_age_match = re.search(
+            r"(?:^|;\s*)Max-Age=(\d+)",
+            set_cookie_header,
+            flags=re.IGNORECASE,
+        )
+        assert max_age_match is not None, (
+            "The staff session cookie must declare a Max-Age."
+        )
+        cookie_max_age = int(max_age_match.group(1))
+
+    async with AsyncSessionLocal() as db:
+        session = await db.scalar(
+            select(AdminSession).where(
+                AdminSession.admin_user_id == admin_id,
+                AdminSession.revoked_at.is_(None),
+            )
+        )
+
+        assert session is not None
+        assert session.mfa_verified_at is not None
+
+        # Session expiry must be based on the effective 12-hour policy.
+        assert (
+            session.expires_at - session.mfa_verified_at
+            == timedelta(hours=12)
+        )
+
+    # Allow a small margin for elapsed time between issuance and inspection.
+    assert abs(cookie_max_age - 43_200) <= 10, (
+        f"Expected cookie Max-Age to be approximately 43200 seconds; "
+        f"received {cookie_max_age}."
+    )
 
 
 @pytest.mark.asyncio

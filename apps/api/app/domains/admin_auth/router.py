@@ -33,12 +33,12 @@ from app.domains.admin_auth.schemas import (
     InvitationAcceptRequest,
 )
 from app.domains.admin_auth.service import AdminAuthError
+from app.domains.admin_auth.session_cookie import set_admin_session_cookie
 from app.domains.admin_auth.step_up import router as step_up_router
 
 router = APIRouter(prefix="/control/v1/auth", tags=["Control Plane Auth"])
 router.include_router(step_up_router)
 COOKIE_SECURE = settings.is_production
-COOKIE_MAX_AGE = 8 * 60 * 60
 
 
 def _raise_auth_error(exc: AdminAuthError) -> None:
@@ -96,10 +96,7 @@ async def confirm_activation(
         )
     except AdminAuthError as exc:
         _raise_auth_error(exc)
-    response.set_cookie(
-        key=ADMIN_SESSION_COOKIE_NAME, value=token, httponly=True, secure=COOKIE_SECURE,
-        samesite="strict", max_age=COOKIE_MAX_AGE, path="/",
-    )
+    await set_admin_session_cookie(response, db, token)
     _no_store(response)
     return _principal(admin)
 
@@ -145,10 +142,7 @@ async def login_mfa(
         )
     except AdminAuthError as exc:
         _raise_auth_error(exc)
-    response.set_cookie(
-        key=ADMIN_SESSION_COOKIE_NAME, value=token, httponly=True, secure=COOKIE_SECURE,
-        samesite="strict", max_age=COOKIE_MAX_AGE, path="/",
-    )
+    await set_admin_session_cookie(response, db, token)
     _no_store(response)
     return _principal(admin)
 
