@@ -285,12 +285,6 @@ async def get_workspace_billing(
     }
 
 
-@router.post(
-    "/workspaces/{workspace_id}/credits/adjust",
-    dependencies=[
-        Depends(require_step_up("billing.credits.adjust")),
-    ],
-)
 @router.post("/workspaces/{workspace_id}/credits/adjust")
 async def adjust_workspace_credits(
     workspace_id: str,
