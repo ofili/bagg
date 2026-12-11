@@ -5,6 +5,7 @@ Keep permission factory calls out of endpoint parameter defaults.
 Each dependency is constructed once when this module is imported.
 """
 
+from app.domains.admin_auth.step_up import require_step_up
 from app.domains.control_plane.rbac.dependencies import require_permission
 
 # Platform-scoped permissions
@@ -58,6 +59,16 @@ workspaces_manage = require_permission(
     "workspaces.manage",
     scope_type="workspace",
     scope_id_param="workspace_id",
+)
+
+workspace_billing_adjust = require_permission(
+    "billing.credits.adjust",
+    scope_type="workspace",
+    scope_id_param="workspace_id",
+)
+
+workspace_billing_adjust_step_up = require_step_up(
+    "billing.credits.adjust",
 )
 
 entitlements_read = require_permission(

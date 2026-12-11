@@ -8,6 +8,8 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 
 from app.core.database import AsyncSessionLocal
+from app.domains.admin_auth.auth_models import AdminAuthChallenge
+from app.domains.admin_auth.step_up import AdminStepUpService
 from app.domains.attachments.models import Attachment
 from app.domains.attachments.service import register_attachment
 from app.domains.audit.models import PlatformAuditEvent
@@ -500,3 +502,74 @@ async def test_failed_ownership_audit_rolls_back_and_restores_proof(db_session):
             select(Workspace.owner_id).where(Workspace.id == workspace.id)
         )
     assert owner_id == target.id
+
+
+@pytest.mark.asyncio
+async def test_billing_permission_denial_does_not_consume_step_up_proof(
+    db_session,
+    monkeypatch,
+):
+    _, workspace = await _create_workspace(db_session)
+
+    url = (
+        f"/control/v1/workspaces/{workspace.id}"
+        "/credits/adjust"
+    )
+    payload = {
+        "delta": 10,
+        "reason": "Regression test for billing authorization ordering.",
+    }
+
+    async with _client() as http:
+        staff = await authenticate_staff(
+            http,
+            f"step-up-{uuid.uuid4().hex[:12]}@bagg.app",
+            role_key="analyst",
+            db=db_session,
+        )
+
+        proof = await create_step_up_proof(
+            http,
+            staff.id,
+            "billing.credits.adjust",
+        )
+
+        # Observe whether proof consumption is attempted at all.
+        original_consume_proof = AdminStepUpService.consume_proof
+        consume_calls = 0
+
+        async def tracked_consume_proof(self, **kwargs):
+            nonlocal consume_calls
+            consume_calls += 1
+            return await original_consume_proof(self, **kwargs)
+
+        monkeypatch.setattr(
+            AdminStepUpService,
+            "consume_proof",
+            tracked_consume_proof,
+        )
+
+        response = await http.post(
+            url,
+            json=payload,
+            headers={"X-Admin-Step-Up-Proof": proof},
+        )
+
+        assert response.status_code == 403, response.text
+
+        # RBAC must reject the request before step-up proof consumption.
+        assert consume_calls == 0
+
+    async with AsyncSessionLocal() as db:
+        proof_record = await db.scalar(
+            select(AdminAuthChallenge)
+            .where(
+                AdminAuthChallenge.admin_user_id == staff.id,
+                AdminAuthChallenge.challenge_type == "step_up_proof",
+            )
+            .order_by(AdminAuthChallenge.created_at.desc())
+            .limit(1)
+        )
+
+        assert proof_record is not None
+        assert proof_record.consumed_at is None

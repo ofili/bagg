@@ -23,6 +23,10 @@ from app.domains.control_plane.routes.permission_dependencies import (
     workspace_billing_adjust,
     workspace_billing_read,
 )
+from app.domains.control_plane.routes.permission_dependencies import (
+    workspace_billing_adjust,
+    workspace_billing_adjust_step_up,
+)
 from app.domains.workspaces.models import Workspace
 
 router = APIRouter(tags=["Control Plane Billing"])
@@ -287,6 +291,7 @@ async def get_workspace_billing(
         Depends(require_step_up("billing.credits.adjust")),
     ],
 )
+@router.post("/workspaces/{workspace_id}/credits/adjust")
 async def adjust_workspace_credits(
     workspace_id: str,
     payload: CreditAdjustmentRequest,
@@ -297,6 +302,9 @@ async def adjust_workspace_credits(
     ),
     db: AsyncSession = Depends(get_db),
     context: ControlRequestContext = Depends(workspace_billing_adjust),
+    step_up: ControlRequestContext = Depends(
+        workspace_billing_adjust_step_up
+    ),
 ):
     response.headers["Cache-Control"] = "no-store"
 

@@ -119,15 +119,23 @@ class AdminStepUpService:
     async def _active_session(
         self, *, admin_user_id: str, session_id: str, now: datetime
     ) -> AdminSession:
+        """Validate the session without holding its row lock.
+
+        Proof consumption locks the proof row separately. Holding the actor's
+        session row until the protected mutation commits can deadlock when
+        two staff operators revoke or suspend one another's sessions.
+
+        A session revoked after this validation may allow an already-running
+        request to finish, but subsequent requests and proof consumptions will
+        fail the active-session check.
+        """
         result = await self.db.execute(
-            select(AdminSession)
-            .where(
+            select(AdminSession).where(
                 AdminSession.id == session_id,
                 AdminSession.admin_user_id == admin_user_id,
                 AdminSession.expires_at > now,
                 AdminSession.revoked_at.is_(None),
             )
-            .with_for_update()
         )
         session = result.scalar_one_or_none()
         if session is None:
