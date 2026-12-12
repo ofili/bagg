@@ -6,14 +6,16 @@ import pytest
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.domains.documents.artifacts.hashing import sha256_hex
 from app.domains.documents.artifacts.identity import ArtifactIdentity
-from app.domains.documents.models import DocumentGenerationJob
+from app.domains.documents.models import DocumentArtifact, DocumentGenerationJob
 from app.domains.documents.schemas import InvoiceDocument
 from app.domains.documents.snapshots import serialize_document_snapshot
 from app.jobs.document_worker import (
     ClaimedDocumentJob,
     claim_batch,
     parse_document_snapshot,
+    process_job,
     record_failure,
     record_success,
     run_worker,
@@ -412,6 +414,109 @@ async def test_stale_claim_cannot_record_success():
         assert stored.artifact_id is None
     finally:
         await delete_worker_job(job_id)
+
+
+@pytest.mark.asyncio
+async def test_process_job_links_existing_artifact_without_rendering(monkeypatch):
+    unique = uuid.uuid4().hex
+
+    document = sample_invoice_document().model_copy(
+        update={
+            "workspace_id": f"ws_worker_reuse_{unique}",
+            "source_id": f"inv_worker_reuse_{unique}",
+            "version": 1,
+        }
+    )
+    snapshot = serialize_document_snapshot(
+        document,
+        captured_at=datetime(2026, 11, 16, tzinfo=UTC),
+    )
+    identity = ArtifactIdentity(
+        workspace_id=document.workspace_id,
+        document_type="invoice",
+        source_id=document.source_id,
+        source_version=1,
+        issuance_generation=1,
+        artifact_kind="issued",
+    )
+
+    token = uuid.uuid4().hex
+    stored_pdf = b"%PDF-1.4 existing artifact"
+    now = utcnow()
+
+    artifact = DocumentArtifact(
+        workspace_id=identity.workspace_id,
+        document_type=identity.document_type,
+        source_id=identity.source_id,
+        source_version=identity.source_version,
+        issuance_generation=identity.issuance_generation,
+        artifact_kind=identity.artifact_kind,
+        storage_key=identity.storage_key(),
+        mime_type="application/pdf",
+        file_size_bytes=len(stored_pdf),
+        sha256=sha256_hex(stored_pdf),
+        snapshot=snapshot,
+        renderer="reportlab",
+        renderer_version="test",
+        template_version="1",
+        generated_at=now,
+        created_at=now,
+    )
+    job = DocumentGenerationJob(
+        workspace_id=identity.workspace_id,
+        document_type=identity.document_type,
+        source_id=identity.source_id,
+        source_version=identity.source_version,
+        issuance_generation=identity.issuance_generation,
+        artifact_kind=identity.artifact_kind,
+        snapshot=snapshot,
+        status="processing",
+        attempts=1,
+        available_at=now - timedelta(minutes=1),
+        locked_at=now,
+        locked_by="test-worker",
+        claim_token=token,
+    )
+
+    def fail_render(self, document):
+        raise AssertionError("rendering should be skipped for an existing artifact")
+
+    monkeypatch.setattr(
+        "app.jobs.document_worker.ReportLabDocumentRenderer.render",
+        fail_render,
+    )
+
+    async with AsyncSessionLocal() as db:
+        db.add_all([artifact, job])
+        await db.commit()
+
+        job_id = job.id
+        artifact_id = artifact.id
+
+    try:
+        await process_job(
+            ClaimedDocumentJob(
+                job_id=job_id,
+                claim_token=token,
+            )
+        )
+
+        stored = await read_worker_job(job_id)
+
+        assert stored.status == "succeeded"
+        assert stored.artifact_id == artifact_id
+        assert stored.last_error_code is None
+    finally:
+        async with AsyncSessionLocal() as db:
+            stored_job = await db.get(DocumentGenerationJob, job_id)
+            if stored_job is not None:
+                await db.delete(stored_job)
+
+            stored_artifact = await db.get(DocumentArtifact, artifact_id)
+            if stored_artifact is not None:
+                await db.delete(stored_artifact)
+
+            await db.commit()
 
 
 @pytest.mark.asyncio

@@ -273,6 +273,42 @@ async def process_job(claim: ClaimedDocumentJob) -> None:
         return
 
     try:
+        async with AsyncSessionLocal() as artifact_db:
+            existing_artifact = await DocumentArtifactService(
+                artifact_db
+            ).get_existing(identity)
+
+        if existing_artifact is not None:
+            # The artifact was committed before the job could be marked
+            # successful. Re-rendering would produce different bytes and
+            # raise ImmutableDocumentConflict, so adopt the artifact.
+            await record_success(
+                job_id,
+                claim_token,
+                existing_artifact.id,
+            )
+
+            await safe_record_heartbeat(
+                worker_name="document",
+                worker_id=WORKER_ID,
+                successful=True,
+                metadata={
+                    "last_job_id": job_id,
+                    "document_type": identity.document_type,
+                    "reused_artifact": True,
+                },
+            )
+
+            logger.info(
+                "Document artifact already generated; linked the job to it",
+                extra={
+                    "job_id": job_id,
+                    "artifact_id": existing_artifact.id,
+                    "document_type": identity.document_type,
+                },
+            )
+            return
+
         renderer = ReportLabDocumentRenderer()
 
         pdf_bytes = await asyncio.to_thread(
