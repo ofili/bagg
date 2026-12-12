@@ -1,4 +1,3 @@
-
 """Persistence boundary for workspace queries."""
 
 from __future__ import annotations
@@ -50,7 +49,11 @@ class WorkspaceRepository:
         )
 
         if for_update:
-            statement = statement.with_for_update()
+            statement = (
+                statement
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
 
         result = await self.db.execute(statement)
         return result.scalar_one_or_none()

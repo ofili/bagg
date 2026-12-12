@@ -16,114 +16,133 @@ BUSINESS_PROFILE_STEP = "business_profile"
 
 
 class OnboardingService:
-
     def __init__(self, db: AsyncSession):
         self.db = db
         self.repository = OnboardingRepository(db)
 
     async def get_progress(
-            self,
-            workspace: Workspace,
+        self,
+        workspace: Workspace,
     ) -> OnboardingProgressResponse:
+        try:
+            progress = await self.repository.get_or_create(workspace)
+            response = self._build_response(progress, workspace)
 
-        progress = await self.repository.get_or_create(workspace)
+            # GET may initialize a missing progress record.
+            await self.db.commit()
 
-        return self._build_response(progress, workspace)
+            return response
+
+        except Exception:
+            await self.db.rollback()
+            raise
 
     async def resume(
-            self,
-            workspace: Workspace,
+        self,
+        workspace: Workspace,
     ) -> OnboardingProgressResponse:
+        try:
+            progress = await self.repository.get_or_create(workspace)
 
-        progress = await self.repository.get_or_create(workspace)
+            if progress.status != "completed":
+                now = datetime.now(UTC)
 
-        if progress.status != "completed":
+                progress.status = "in_progress"
+                progress.current_step = BUSINESS_PROFILE_STEP
+
+                if progress.started_at is None:
+                    progress.started_at = now
+
+                progress.last_activity_at = now
+
+            response = self._build_response(progress, workspace)
+            await self.db.commit()
+
+            return response
+
+        except Exception:
+            await self.db.rollback()
+            raise
+
+    async def complete_business_profile(
+        self,
+        workspace: Workspace,
+        payload: BusinessProfileUpdate,
+    ) -> OnboardingProgressResponse:
+        try:
+            business_name = payload.business_name.strip()
+
+            if not business_name:
+                raise ValueError("Business name is required.")
+
+            progress = await self.repository.get_or_create(workspace)
+
             now = datetime.now(UTC)
 
-            progress.status = "in_progress"
-            progress.current_step = BUSINESS_PROFILE_STEP
+            workspace.business_name = business_name
+            workspace.country = payload.country.upper()
+
+            timezone = getattr(payload, "timezone", None)
+            if timezone is not None:
+                workspace.timezone = timezone
+
+            workspace.default_currency = payload.default_currency.upper()
+            workspace.address = (
+                payload.address.strip()
+                if payload.address and payload.address.strip()
+                else None
+            )
+
+            completed_steps = list(progress.completed_steps or [])
+
+            if BUSINESS_PROFILE_STEP not in completed_steps:
+                completed_steps.append(BUSINESS_PROFILE_STEP)
+
+            progress.completed_steps = completed_steps
+            progress.status = "completed"
+            progress.current_step = None
 
             if progress.started_at is None:
                 progress.started_at = now
 
+            if progress.completed_at is None:
+                progress.completed_at = now
+
             progress.last_activity_at = now
 
-        return self._build_response(progress, workspace)
+            # Compatibility with existing frontend and API consumers.
+            workspace.onboarding_completed = True
 
-    async def complete_business_profile(
-            self,
-            workspace: Workspace,
-            payload: BusinessProfileUpdate,
-    ) -> OnboardingProgressResponse:
+            await record_product_event(
+                self.db,
+                workspace_id=workspace.id,
+                user_id=workspace.owner_id,
+                event_name="workspace.profile_completed",
+                event_id=f"workspace-profile-completed:{workspace.id}",
+                source="api",
+                properties={
+                    "country": workspace.country,
+                    "default_currency": workspace.default_currency,
+                },
+                occurred_at=now,
+            )
 
-        business_name = payload.business_name.strip()
+            await self.db.flush()
 
-        if not business_name:
-            raise ValueError("Business name is required.")
+            response = self._build_response(progress, workspace)
+            await self.db.commit()
 
-        progress = await self.repository.get_or_create(workspace)
+            return response
 
-        now = datetime.now(UTC)
-
-        # Update the existing workspace profile.
-        workspace.business_name = business_name
-        workspace.country = payload.country.upper()
-        timezone = getattr(payload, "timezone", None)
-        if timezone is not None:
-            workspace.timezone = timezone
-        workspace.default_currency = payload.default_currency.upper()
-        workspace.address = (
-            payload.address.strip()
-            if payload.address and payload.address.strip()
-            else None
-        )
-
-        # Mark the business profile as completed.
-        completed_steps = list(progress.completed_steps or [])
-
-        if BUSINESS_PROFILE_STEP not in completed_steps:
-            completed_steps.append(BUSINESS_PROFILE_STEP)
-
-        progress.completed_steps = completed_steps
-
-        progress.status = "completed"
-        progress.current_step = None
-
-        if progress.started_at is None:
-            progress.started_at = now
-
-        if progress.completed_at is None:
-            progress.completed_at = now
-
-        progress.last_activity_at = now
-
-        # Compatibility with existing frontend and API consumers.
-        workspace.onboarding_completed = True
-
-        await record_product_event(
-            self.db,
-            workspace_id=workspace.id,
-            user_id=workspace.owner_id,
-            event_name="workspace.profile_completed",
-            event_id=f"workspace-profile-completed:{workspace.id}",
-            source="api",
-            properties={
-                "country": workspace.country,
-                "default_currency": workspace.default_currency,
-            },
-            occurred_at=now,
-        )
-
-        await self.db.flush()
-
-        return self._build_response(progress, workspace)
+        except Exception:
+            await self.db.rollback()
+            raise
 
     @staticmethod
     def _build_response(
-            progress,
-            workspace: Workspace,
+        progress,
+        workspace: Workspace,
     ) -> OnboardingProgressResponse:
-
         completed_steps = list(progress.completed_steps or [])
         skipped_steps = list(progress.skipped_steps or [])
 

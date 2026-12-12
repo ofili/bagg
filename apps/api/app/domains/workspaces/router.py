@@ -24,7 +24,6 @@ router = APIRouter(
 
 
 def build_workspace_response(ws: Workspace) -> WorkspaceResponse:
-
     return WorkspaceResponse(
         id=ws.id,
         owner_id=ws.owner_id,
@@ -64,14 +63,13 @@ async def list_workspaces(
         )
 
     user, _active_workspace = auth_data
-
     workspaces = await WorkspaceService(db).list_user_workspaces(user)
 
     return [
         build_workspace_response(workspace)
         for workspace in workspaces
     ]
-    
+
 
 @router.post(
     "/{workspace_id}/activate",
@@ -83,7 +81,7 @@ async def activate_workspace(
     auth_data=Depends(get_current_user_and_workspace),
     db: AsyncSession = Depends(get_db),
 ):
-    """Activate an owned workspace in the current browser session."""
+    """Activate an accessible workspace in the current browser session."""
 
     if not auth_data:
         raise HTTPException(
@@ -115,9 +113,9 @@ async def activate_workspace(
     status_code=status.HTTP_200_OK,
 )
 async def complete_current_workspace_onboarding(
-        payload: WorkspaceOnboardingRequest,
-        auth_data=Depends(get_current_user_and_workspace),
-        db: AsyncSession = Depends(get_db),
+    payload: WorkspaceOnboardingRequest,
+    auth_data=Depends(get_current_user_and_workspace),
+    db: AsyncSession = Depends(get_db),
 ):
     """Legacy-compatible endpoint backed by the onboarding domain."""
 
@@ -134,21 +132,11 @@ async def complete_current_workspace_onboarding(
             workspace=workspace,
             payload=payload,
         )
-
-        await db.commit()
-        await db.refresh(workspace)
-
     except ValueError as exc:
-        await db.rollback()
-
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
         ) from exc
-
-    except Exception:
-        await db.rollback()
-        raise
 
     return build_workspace_response(workspace)
 
@@ -158,7 +146,7 @@ async def complete_current_workspace_onboarding(
     response_model=WorkspaceResponse,
 )
 async def get_current_workspace(
-        auth_data=Depends(get_current_user_and_workspace),
+    auth_data=Depends(get_current_user_and_workspace),
 ):
     if not auth_data:
         raise HTTPException(
@@ -167,7 +155,6 @@ async def get_current_workspace(
         )
 
     _, workspace = auth_data
-
     return build_workspace_response(workspace)
 
 
@@ -176,12 +163,11 @@ async def get_current_workspace(
     response_model=WorkspaceResponse,
 )
 async def update_current_workspace(
-        payload: WorkspaceUpdate,
-        auth_data=Depends(get_current_user_and_workspace),
-        db: AsyncSession = Depends(get_db),
+    payload: WorkspaceUpdate,
+    auth_data=Depends(get_current_user_and_workspace),
+    db: AsyncSession = Depends(get_db),
 ):
-    """
-    Update workspace branding and business information.
+    """Update workspace branding and business information.
 
     Existing document revision snapshots remain immutable.
     """
@@ -194,16 +180,18 @@ async def update_current_workspace(
 
     _, workspace = auth_data
 
-    if not workspace:
+    if workspace is None:
         raise NotFoundException("Workspace not found")
 
-    update_dict = payload.model_dump(exclude_unset=True)
+    updated = await WorkspaceService(db).update_workspace(
+        workspace_id=workspace.id,
+        payload=payload,
+    )
 
-    for field, value in update_dict.items():
-        if value is not None:
-            setattr(workspace, field, value)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Workspace not found.",
+        )
 
-    await db.commit()
-    await db.refresh(workspace)
-
-    return build_workspace_response(workspace)
+    return build_workspace_response(updated)
