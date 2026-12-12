@@ -1,4 +1,10 @@
 export { Button, buttonStyles } from './button';
+export { DetailHeader } from './DetailHeader';
+export type {
+  DetailHeaderAction,
+  DetailHeaderMenuGroup,
+  DetailHeaderProps,
+} from './DetailHeader';
 export type { ButtonProps, ButtonVariant, ButtonSize, Zone } from './button';
 export { Input, TextField, Field, inputStyles } from './Input';
 export type { FieldProps, TextFieldProps } from './Input';

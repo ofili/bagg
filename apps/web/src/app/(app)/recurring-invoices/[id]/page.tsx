@@ -9,16 +9,19 @@ import {
   Button,
   buttonStyles,
   Card,
+  DetailHeader,
   Dialog,
   ErrorState,
   NumberField,
-  PageHeader,
   RadioGroup,
   StatCard,
   Timeline,
   useToast,
 } from '@/components/ui';
-import type { TimelineItem } from '@/components/ui';
+import type {
+  DetailHeaderAction,
+  TimelineItem,
+} from '@/components/ui';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
 import { Money } from '@/components/money/Money';
 import { StatusPill } from '@/components/status';
@@ -35,7 +38,6 @@ import {
   upcomingRunDates,
 } from '@/lib/recurring-schedule';
 import { RecurringSchedule } from '../page';
-import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
@@ -551,32 +553,54 @@ export default function RecurringScheduleDetailPage({
     };
   });
 
+  const primaryAction: DetailHeaderAction | undefined =
+    isPaused && canResume
+      ? {
+          label: 'Resume',
+          icon: <Play aria-hidden className="h-4 w-4" />,
+          onClick: () => setDialog('resume'),
+        }
+      : isActive && upcoming.length > 0
+        ? {
+            label: 'Create next invoice now',
+            icon: <FilePlus aria-hidden className="h-4 w-4" />,
+            onClick: () => setDialog('create-next'),
+          }
+        : undefined;
+
+  const secondaryAction: DetailHeaderAction | undefined = isActive
+    ? {
+        label: 'Pause',
+        icon: <Pause aria-hidden className="h-4 w-4" />,
+        onClick: () => setDialog('pause'),
+      }
+    : undefined;
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 pb-32 sm:p-6 sm:pb-6 lg:p-8">
-      <div className="space-y-3">
-        <BackLink href="/recurring-invoices" label="Recurring invoices" />
-
-        <PageHeader
-          eyebrow="Recurring invoice"
-          title={schedule.name}
-          description={
-            <>
-              {client ? (
-                <Link
-                  href={`/clients/${client.id}`}
-                  className="font-bold text-ink underline hover:text-mango"
-                >
-                  {client.name}
-                </Link>
-              ) : (
-                'Client'
-              )}
-              {' · '}
-              {schedule.currency}
-            </>
-          }
-          metadata={
-            <>
+      <DetailHeader
+        backHref="/recurring-invoices"
+        backLabel="Recurring invoices"
+        eyebrow="Recurring invoice"
+        title={schedule.name}
+        description={
+          <>
+            {client ? (
+              <Link
+                href={`/clients/${client.id}`}
+                className="font-bold text-ink underline hover:text-mango"
+              >
+                {client.name}
+              </Link>
+            ) : (
+              'Client'
+            )}
+            {' · '}
+            {schedule.currency}
+          </>
+        }
+        metadata={
+          <>
             <span
               className={cn(
                 'inline-flex rounded-full border px-2.5 py-1 text-caption font-bold uppercase tracking-wide',
@@ -594,32 +618,12 @@ export default function RecurringScheduleDetailPage({
                 Needs attention
               </span>
             )}
-            </>
-          }
-          actions={
-            <>
-              {isActive && upcoming.length > 0 && (
-                <Button zone="calm" onClick={() => setDialog('create-next')}>
-                  <FilePlus aria-hidden className="h-4 w-4" />
-                  Create next invoice now
-                </Button>
-              )}
-              {isActive && (
-                <Button variant="outline" zone="calm" onClick={() => setDialog('pause')}>
-                  <Pause aria-hidden className="h-4 w-4" />
-                  Pause
-                </Button>
-              )}
-              {canResume && (
-                <Button zone="calm" onClick={() => setDialog('resume')}>
-                  <Play aria-hidden className="h-4 w-4" />
-                  Resume
-                </Button>
-              )}
-            </>
-          }
-        />
-      </div>
+          </>
+        }
+        primaryAction={primaryAction}
+        secondaryAction={secondaryAction}
+        menuLabel="recurring invoice"
+      />
 
       {notice && <Alert variant="info">{notice}</Alert>}
 

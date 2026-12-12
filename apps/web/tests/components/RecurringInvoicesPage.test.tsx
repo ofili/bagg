@@ -182,10 +182,14 @@ describe('Recurring invoices list', () => {
 
     const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(3);
-    expect(within(items[0]).getByRole('link', { name: 'Monthly design retainer' }).getAttribute('href')).toBe(
+    expect(within(items[0]).getByRole('link', { name: /Monthly design retainer/ }).getAttribute('href')).toBe(
       '/recurring-invoices/sooner',
     );
     expect(items[0].textContent).toContain('Adaeze Okafor');
-    expect(items[0].textContent).toContain('1 Jan 2027');
+    expect(items[0].textContent).toContain('Every month');
+    expect(items[0].textContent).toContain('Next 1 Jan 2027');
+    expect(items[0].textContent).toContain('active');
+    // A paused schedule has no next invoice, so that line is left out for it.
+    expect(items[2].textContent).not.toContain('Next ');
   });
 });

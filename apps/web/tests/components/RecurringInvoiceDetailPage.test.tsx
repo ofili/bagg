@@ -173,7 +173,7 @@ describe('Recurring invoice detail', () => {
     );
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: /Pause/ }));
+    fireEvent.click((await screen.findAllByRole('button', { name: /Pause/ }))[0]);
     expect(fetchMock.calls.some((c) => c.method === 'POST')).toBe(false);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Confirm pause' }));
@@ -186,7 +186,9 @@ describe('Recurring invoice detail', () => {
     mockFetch(routes({ ...SCHEDULE, status: 'paused', pause_reason: 'user', paused_at: '2026-12-02T09:00:00Z' }));
     renderPage();
 
-    expect(await screen.findByRole('button', { name: /Resume/ })).toBeTruthy();
+    expect(
+      (await screen.findAllByRole('button', { name: /Resume/ }))[0],
+    ).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Upcoming invoices' })).toBeNull();
     expect(screen.getByText('Paused since 2 Dec 2026')).toBeTruthy();
     expect(screen.queryByText(/Paused by Bagg/)).toBeNull();
@@ -239,7 +241,7 @@ describe('Recurring invoice detail', () => {
     const warning = 'If INV-003 is still unpaid, Bagg pauses this schedule again the next time it checks.';
     expect(screen.getAllByText(warning).length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('button', { name: /Resume/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Resume/ })[0]);
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(warning)).toBeTruthy();
   });
@@ -249,7 +251,7 @@ describe('Recurring invoice detail', () => {
     renderPage();
 
     expect(await screen.findByText(/The client for this schedule no longer exists/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Resume/ })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: /Resume/ })).toHaveLength(0);
     expect(screen.getByRole('button', { name: 'End this schedule' })).toBeTruthy();
   });
 
@@ -257,7 +259,9 @@ describe('Recurring invoice detail', () => {
     mockFetch(routes({ ...SCHEDULE, status: 'paused', pause_reason: null }));
     renderPage();
 
-    expect(await screen.findByRole('button', { name: /Resume/ })).toBeTruthy();
+    expect(
+      (await screen.findAllByRole('button', { name: /Resume/ }))[0],
+    ).toBeTruthy();
     expect(screen.queryByText(/Bagg paused this/)).toBeNull();
     expect(screen.queryByText('Paused by Bagg')).toBeNull();
   });
@@ -306,7 +310,7 @@ describe('Recurring invoice detail', () => {
       expect(screen.getByText(/INV-003, due 8 Nov 2026, is 30 days overdue, past your 14 day rule/)).toBeTruthy();
       expect(screen.getByText(/Bagg would pause this schedule again straight away/)).toBeTruthy();
       expect(screen.getByRole('link', { name: 'Open INV-003' }).getAttribute('href')).toBe('/invoices/inv-3');
-      expect(screen.queryByRole('button', { name: /Resume/ })).toBeNull();
+      expect(screen.queryAllByRole('button', { name: /Resume/ })).toHaveLength(0);
       expect(screen.queryByText('When you resume')).toBeNull();
     });
 
@@ -323,7 +327,7 @@ describe('Recurring invoice detail', () => {
       expect(await screen.findByText('When you resume')).toBeTruthy();
       expect(screen.getByText('1 Feb 2027')).toBeTruthy();
       expect(screen.getByText('Skipped, not billed late: 1 Dec 2026, 1 Jan 2027.')).toBeTruthy();
-      expect(screen.getByRole('button', { name: /Resume/ })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: /Resume/ })[0]).toBeTruthy();
       expect(screen.queryByText(/pauses this schedule again the next time it checks/)).toBeNull();
     });
 
@@ -334,7 +338,7 @@ describe('Recurring invoice detail', () => {
       renderPage();
 
       expect(await screen.findByText(/The client for this schedule no longer exists/)).toBeTruthy();
-      expect(screen.queryByRole('button', { name: /Resume/ })).toBeNull();
+      expect(screen.queryAllByRole('button', { name: /Resume/ })).toHaveLength(0);
     });
   });
 
@@ -547,7 +551,11 @@ describe('Recurring invoice detail', () => {
       const fetchMock = mockFetch(routes(SCHEDULE, [{ match: URL, respond: () => json(CREATED, 201) }]));
       renderPage();
 
-      fireEvent.click(await screen.findByRole('button', { name: /Create next invoice now/ }));
+      fireEvent.click(
+        (await screen.findAllByRole('button', {
+          name: /Create next invoice now/,
+        }))[0],
+      );
 
       expect(await screen.findByText('Create the next invoice now?')).toBeTruthy();
       expect(screen.getByText(/1 Jan 2027 to 31 Jan 2027/)).toBeTruthy();
@@ -566,7 +574,11 @@ describe('Recurring invoice detail', () => {
       mockFetch(routes({ ...SCHEDULE, issue_mode: 'auto_issue' }));
       renderPage();
 
-      fireEvent.click(await screen.findByRole('button', { name: /Create next invoice now/ }));
+      fireEvent.click(
+        (await screen.findAllByRole('button', {
+          name: /Create next invoice now/,
+        }))[0],
+      );
 
       expect(await screen.findByText(/Bagg will issue it on 1 Jan 2027, as usual/)).toBeTruthy();
     });
@@ -597,7 +609,11 @@ describe('Recurring invoice detail', () => {
       );
       renderPage();
 
-      fireEvent.click(await screen.findByRole('button', { name: /Create next invoice now/ }));
+      fireEvent.click(
+        (await screen.findAllByRole('button', {
+          name: /Create next invoice now/,
+        }))[0],
+      );
       fireEvent.click(await screen.findByRole('button', { name: 'Create draft' }));
 
       expect(await screen.findByText('The last invoice is overdue')).toBeTruthy();
@@ -625,7 +641,11 @@ describe('Recurring invoice detail', () => {
       );
       renderPage();
 
-      fireEvent.click(await screen.findByRole('button', { name: /Create next invoice now/ }));
+      fireEvent.click(
+        (await screen.findAllByRole('button', {
+          name: /Create next invoice now/,
+        }))[0],
+      );
       fireEvent.click(await screen.findByRole('button', { name: 'Create draft' }));
 
       expect(await screen.findByText('This schedule changed while you were looking at it.')).toBeTruthy();
@@ -636,8 +656,14 @@ describe('Recurring invoice detail', () => {
       mockFetch(routes({ ...SCHEDULE, status: 'paused' }));
       renderPage();
 
-      await screen.findByRole('button', { name: /Resume/ });
-      expect(screen.queryByRole('button', { name: /Create next invoice now/ })).toBeNull();
+      expect(
+        (await screen.findAllByRole('button', { name: /Resume/ }))[0],
+      ).toBeTruthy();
+      expect(
+        screen.queryAllByRole('button', {
+          name: /Create next invoice now/,
+        }),
+      ).toHaveLength(0);
     });
   });
 });

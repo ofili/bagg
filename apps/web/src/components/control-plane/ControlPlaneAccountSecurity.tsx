@@ -707,8 +707,8 @@ export function ControlPlaneAccountSecurity({
                 Active sessions
               </h2>
               <p className="text-body text-text-soft">
-                Staff sessions last up to 8 hours. Sign out anything you
-                do not recognise.
+                Staff sessions use the lifetime configured by the platform
+                security policy. Sign out anything you do not recognise.
               </p>
             </div>
           </div>

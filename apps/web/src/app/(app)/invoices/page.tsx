@@ -34,7 +34,8 @@ import {
 
 import { StatusPill } from '@/components/status/StatusPill';
 import { Money } from '@/components/money/Money';
-import { formatDate } from '@/lib/date';
+import { formatDate, todayIso } from '@/lib/date';
+import { amountDue, dueCaption } from '@/lib/invoice-display';
 import { cn } from '@/lib/cn';
 import { DocTabs } from '@/components/mobile/DocTabs';
 import { InvoiceRow } from '@/components/mobile/InvoiceRow';
@@ -490,6 +491,8 @@ export default function InvoicesPage() {
   /**
    * Desktop table columns.
    */
+  const today = todayIso();
+
   const columns: ColumnDef<Invoice>[] = [
     {
       key: 'sequence_number',
@@ -498,83 +501,102 @@ export default function InvoicesPage() {
       sortable: true,
       linkToRow: true,
       render: (invoice) => (
-        <span className="font-black text-ink">
-          {invoice.invoice_number || 'Draft'}
-        </span>
+        <>
+          <span className="block font-black text-ink">
+            {invoice.invoice_number || 'Draft'}
+          </span>
+          <span className="block text-caption text-text-soft">
+            {invoice.client_name || 'Unnamed client'}
+          </span>
+        </>
       ),
     },
     {
-      key: 'client_name',
-      header: 'Customer',
-      align: 'left',
-      render: (invoice) => invoice.client_name || 'Unnamed client',
-    },
-    {
+      // Only on wide screens, so the table fits a tablet. Sorting by it still works there.
       key: 'issue_date',
-      header: 'Issue date',
-      align: 'right',
+      header: 'Issued',
+      align: 'left',
       sortable: true,
-      cellClassName: 'whitespace-nowrap',
+      hideBelow: 'xl',
+      cellClassName: 'whitespace-nowrap text-text-soft',
       render: (invoice) => formatDate(invoice.issue_date),
     },
     {
       key: 'due_date',
-      header: 'Due date',
-      align: 'right',
+      header: 'Due',
+      align: 'left',
       sortable: true,
       cellClassName: 'whitespace-nowrap',
       render: (invoice) => {
+        if (!invoice.due_date) {
+          return <span className="text-text-muted">—</span>;
+        }
         const overdue = isInvoiceOverdue(invoice);
+        const caption = dueCaption(invoice, overdue, today);
 
         return (
-          <span className={overdue ? 'font-bold text-danger' : ''}>
-            {formatDate(invoice.due_date)}
-          </span>
+          <>
+            <span className={overdue ? 'block font-bold text-danger' : 'block'}>
+              {formatDate(invoice.due_date)}
+            </span>
+            {caption && (
+              <span
+                className={
+                  overdue
+                    ? 'block text-caption font-bold text-danger'
+                    : 'block text-caption text-text-soft'
+                }
+              >
+                {caption}
+              </span>
+            )}
+          </>
         );
       },
     },
     {
-      key: 'total_minor',
-      header: 'Total',
+      // Sorts by what is still owed, not by the total shown underneath.
+      key: 'amount_due',
+      header: 'Amount due',
       align: 'right',
       sortable: true,
       cellClassName: 'whitespace-nowrap',
-      render: (invoice) => (
-        <Money
-          amountMinor={invoice.total_minor}
-          currency={invoice.currency}
-          hideCurrencyCode
-        />
-      ),
-    },
-    {
-      key: 'amount_paid_minor',
-      header: 'Paid',
-      align: 'right',
-      cellClassName: 'whitespace-nowrap',
-      render: (invoice) => (
-        <Money
-          amountMinor={invoice.amount_paid_minor}
-          currency={invoice.currency}
-          hideCurrencyCode
-        />
-      ),
-    },
-    {
-      key: 'balance',
-      header: 'Balance',
-      align: 'right',
-      cellClassName: 'whitespace-nowrap font-semibold',
-      render: (invoice) => (
-        <Money
-          amountMinor={Math.max(
-            0,
-            invoice.total_minor - invoice.amount_paid_minor,
-          )}
-          currency={invoice.currency}
-          hideCurrencyCode
-        />
-      ),
+      render: (invoice) => {
+        const due = amountDue(invoice);
+
+        return (
+          <>
+            <Money
+              amountMinor={due.leadMinor}
+              currency={invoice.currency}
+              hideCurrencyCode
+              className={
+                due.kind === 'paid' || due.kind === 'cancelled'
+                  ? 'block font-bold text-text-soft'
+                  : 'block font-black text-ink'
+              }
+            />
+            <span className="block text-caption text-text-soft">
+              {due.kind === 'owed' ? (
+                <>
+                  of{' '}
+                  <Money
+                    amountMinor={due.ofMinor}
+                    currency={invoice.currency}
+                    hideCurrencyCode
+                  />
+                </>
+              ) : due.kind === 'paid' ? (
+                'paid in full'
+              ) : due.kind === 'draft' ? (
+                'not sent'
+              ) : (
+                'cancelled'
+              )}
+            </span>
+          </>
+        );
+      },
     },
     {
       key: 'status',
@@ -756,7 +778,6 @@ export default function InvoicesPage() {
           sortOrder={table.sortOrder}
           onSort={table.toggleSort}
           renderMobileCard={renderMobileCard}
-          tableClassName="min-w-[900px]"
           caption="Invoices table"
           getRowHref={(invoice) => `/invoices/${encodeURIComponent(invoice.id)}`}
           rowLabel={(invoice) => `Open ${invoice.invoice_number || 'draft invoice'}`}

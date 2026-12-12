@@ -12,6 +12,8 @@ from app.core.errors import BadRequestException
 from app.domains.activation.service import record_product_event
 from app.domains.auth.models import MagicLoginCode, User, UserSession
 from app.domains.email.service import enqueue_login_code
+from app.domains.team.models import WorkspaceMembership
+from app.domains.team.repository import TeamRepository
 from app.domains.workspaces.models import Workspace
 from app.integrations.email_outbox import (
     acquire_email_issuance_lock,
@@ -311,6 +313,8 @@ class AuthService:
             await self.db.rollback()
             raise
 
+    
+    
     async def get_user_from_session(
         self,
         raw_session_token: str,
@@ -348,12 +352,26 @@ class AuthService:
         workspace_result = await self.db.execute(
             select(Workspace).where(
                 Workspace.id == session.workspace_id,
-                Workspace.owner_id == user.id,
             )
         )
         workspace = workspace_result.scalars().first()
 
-        return None if workspace is None else (user, workspace)
+        if workspace is None:
+            return None
+
+        # Owners retain access without a membership row.
+        if workspace.owner_id != user.id:
+            team_repository = TeamRepository(self.db)
+            is_member = await team_repository.is_active_member(
+                workspace.id,
+                user.id,
+            )
+
+            if not is_member:
+                return None
+
+        return user, workspace
+
 
     async def revoke_session(self, raw_session_token: str) -> None:
         if not raw_session_token:
@@ -386,6 +404,8 @@ class AuthService:
         )
         await self.db.commit()
         return result.rowcount or 0
+    
+    
     
     async def activate_workspace(
         self,
@@ -420,13 +440,22 @@ class AuthService:
         workspace_result = await self.db.execute(
             select(Workspace).where(
                 Workspace.id == workspace_id,
-                Workspace.owner_id == user_id,
             )
         )
         workspace = workspace_result.scalars().first()
 
         if workspace is None:
             return None
+
+        if workspace.owner_id != user_id:
+            team_repository = TeamRepository(self.db)
+            is_member = await team_repository.is_active_member(
+                workspace.id,
+                user_id,
+            )
+
+            if not is_member:
+                return None
 
         session.workspace_id = workspace.id
         await self.db.commit()

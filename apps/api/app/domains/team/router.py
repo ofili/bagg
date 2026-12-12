@@ -16,13 +16,8 @@ from app.domains.team.service import (
     TeamNotFoundError,
     TeamPermissionError,
     TeamSeatLimitError,
+    TeamService,
     TeamValidationError,
-    accept_invitation,
-    change_member_role,
-    create_invitation,
-    list_team,
-    remove_member,
-    revoke_invitation,
 )
 from app.domains.workspaces.models import Workspace
 
@@ -74,29 +69,31 @@ def _raise_team_error(exc: Exception) -> None:
     raise exc
 
 
-@router.get(
-    "",
-    response_model=TeamOverviewResponse,
-)
-async def get_team(
-    auth=Depends(require_auth),
-    db: AsyncSession = Depends(get_db),
-):
-    try:
-        return await list_team(
-            db,
-            workspace=_workspace(auth),
-            actor=auth[0],
-        )
-    except (
+def _handle_error(exc: Exception):
+    if isinstance(exc, (
         TeamNotFoundError,
         TeamPermissionError,
         TeamEntitlementError,
         TeamSeatLimitError,
         TeamConflictError,
         TeamValidationError,
-    ) as exc:
+    )):
         _raise_team_error(exc)
+    raise exc
+
+
+@router.get("", response_model=TeamOverviewResponse)
+async def get_team(
+    auth=Depends(require_auth),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        return await TeamService(db).list_team(
+            workspace_id=_workspace(auth).id,
+            actor=auth[0],
+        )
+    except Exception as exc:
+        _handle_error(exc)
 
 
 @router.post(
@@ -109,15 +106,12 @@ async def invite_team_member(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        invitation = await create_invitation(
-            db,
+        invitation = await TeamService(db).create_invitation(
             workspace_id=_workspace(auth).id,
             actor=auth[0],
             email=str(payload.email),
             role=payload.role,
         )
-        await db.commit()
-        await db.refresh(invitation)
 
         return {
             "id": invitation.id,
@@ -127,55 +121,30 @@ async def invite_team_member(
             "expires_at": invitation.expires_at,
             "message": "Invitation queued for delivery.",
         }
-
-    except (
-        TeamNotFoundError,
-        TeamPermissionError,
-        TeamEntitlementError,
-        TeamSeatLimitError,
-        TeamConflictError,
-        TeamValidationError,
-    ) as exc:
-        await db.rollback()
-        _raise_team_error(exc)
-    except Exception:
-        await db.rollback()
-        raise
+    except Exception as exc:
+        _handle_error(exc)
 
 
-@router.post(
-    "/invitations/{invitation_id}/revoke",
-)
+@router.post("/invitations/{invitation_id}/revoke")
 async def revoke_team_invitation(
     invitation_id: str,
     auth=Depends(require_auth),
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        invitation = await revoke_invitation(
-            db,
+        invitation = await TeamService(db).revoke_invitation(
             workspace_id=_workspace(auth).id,
             invitation_id=invitation_id,
             actor=auth[0],
         )
-        await db.commit()
 
         return {
             "id": invitation.id,
             "status": invitation.status,
             "message": "Invitation revoked.",
         }
-
-    except (
-        TeamNotFoundError,
-        TeamPermissionError,
-        TeamConflictError,
-    ) as exc:
-        await db.rollback()
-        _raise_team_error(exc)
-    except Exception:
-        await db.rollback()
-        raise
+    except Exception as exc:
+        _handle_error(exc)
 
 
 @router.post(
@@ -196,12 +165,10 @@ async def accept_team_invitation(
         )
 
     try:
-        workspace, membership = await accept_invitation(
-            db,
+        workspace, membership = await TeamService(db).accept_invitation(
             actor=auth[0],
             token=token,
         )
-        await db.commit()
 
         return TeamInvitationAcceptedResponse(
             workspace_id=workspace.id,
@@ -209,20 +176,8 @@ async def accept_team_invitation(
             role=membership.role,
             message="You have joined the workspace.",
         )
-
-    except (
-        TeamNotFoundError,
-        TeamPermissionError,
-        TeamEntitlementError,
-        TeamSeatLimitError,
-        TeamConflictError,
-        TeamValidationError,
-    ) as exc:
-        await db.rollback()
-        _raise_team_error(exc)
-    except Exception:
-        await db.rollback()
-        raise
+    except Exception as exc:
+        _handle_error(exc)
 
 
 @router.delete(
@@ -235,34 +190,22 @@ async def remove_team_member(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        membership = await remove_member(
-            db,
+        membership = await TeamService(db).remove_member(
             workspace_id=_workspace(auth).id,
             membership_id=membership_id,
             actor=auth[0],
         )
-        await db.commit()
 
         return {
             "id": membership.id,
             "status": membership.status,
             "message": "Team member removed.",
         }
-
-    except (
-        TeamNotFoundError,
-        TeamPermissionError,
-    ) as exc:
-        await db.rollback()
-        _raise_team_error(exc)
-    except Exception:
-        await db.rollback()
-        raise
+    except Exception as exc:
+        _handle_error(exc)
 
 
-@router.patch(
-    "/members/{membership_id}/role",
-)
+@router.patch("/members/{membership_id}/role")
 async def update_team_member_role(
     membership_id: str,
     payload: TeamRoleUpdate,
@@ -270,28 +213,17 @@ async def update_team_member_role(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        membership = await change_member_role(
-            db,
+        membership = await TeamService(db).change_member_role(
             workspace_id=_workspace(auth).id,
             membership_id=membership_id,
             actor=auth[0],
             role=payload.role,
         )
-        await db.commit()
 
         return {
             "id": membership.id,
             "role": membership.role,
             "message": "Team member role updated.",
         }
-
-    except (
-        TeamNotFoundError,
-        TeamPermissionError,
-        TeamValidationError,
-    ) as exc:
-        await db.rollback()
-        _raise_team_error(exc)
-    except Exception:
-        await db.rollback()
-        raise
+    except Exception as exc:
+        _handle_error(exc)

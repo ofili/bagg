@@ -42,7 +42,6 @@ import {
 import { DocumentComments } from "@/components/comments/DocumentComments";
 import { EngagementIcon } from '@/components/engagements/EngagementBadge';
 import { QuoteMobileSummary } from '@/components/mobile/QuoteMobileSummary';
-import { QuoteActionBar } from '@/components/mobile/QuoteActionBar';
 import { Money } from '@/components/money/Money';
 import { StatusPill } from '@/components/status';
 import { UpgradeModal } from '@/components/billing';
@@ -52,6 +51,7 @@ import {
   Button,
   Card,
   DateField,
+  DetailHeader,
   Dialog,
   ErrorState,
   FormActions,
@@ -63,6 +63,10 @@ import {
   TextArea,
   TextField,
   buttonStyles,
+} from '@/components/ui';
+import type {
+  DetailHeaderAction,
+  DetailHeaderMenuGroup,
 } from '@/components/ui';
 import { DocumentPdfAction } from '@/components/documents/DocumentPdfAction';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
@@ -432,59 +436,136 @@ export default function QuoteDetailPage() {
     ? `${typeof window !== 'undefined' ? window.location.origin : ''}/q/${quote.share_token}`
     : null;
 
+  const shareable = ['issued', 'sent', 'viewed'].includes(quote.status);
+  const canCopyShareLink = [
+    'issued',
+    'sent',
+    'viewed',
+    'review_requested',
+  ].includes(quote.status);
+
+  const startRevision = () => {
+    populateForm(quote);
+    setRevisionMode(true);
+    setEditing(true);
+  };
+
+  const primaryAction: DetailHeaderAction | undefined = editing
+    ? undefined
+    : editable
+      ? {
+          label: 'Approve & issue',
+          icon: <CheckCircle aria-hidden className="h-4 w-4" />,
+          onClick: () => setShowApproveDialog(true),
+        }
+      : quote.status === 'review_requested' && canStartRevision(quote)
+        ? {
+            label: 'Create revision',
+            icon: <ArrowCounterClockwise aria-hidden className="h-4 w-4" />,
+            onClick: startRevision,
+          }
+        : shareable
+          ? {
+              label: 'Share quote',
+              icon: <PaperPlaneTilt aria-hidden className="h-4 w-4" />,
+              loading: sending,
+              onClick: () => void handleShareWhatsApp(),
+            }
+          : quote.status === 'accepted'
+            ? {
+                label: 'Convert to invoice',
+                loading: converting,
+                onClick: () => void handleConvert(),
+              }
+            : quote.status === 'declined' && canStartRevision(quote)
+              ? {
+                  label: 'Create revision',
+                  icon: (
+                    <ArrowCounterClockwise aria-hidden className="h-4 w-4" />
+                  ),
+                  onClick: startRevision,
+                }
+              : quote.status === 'converted' && quote.invoice_id
+                ? {
+                    label: 'View invoice',
+                    href: `/invoices/${quote.invoice_id}`,
+                  }
+                : undefined;
+
+  const secondaryAction: DetailHeaderAction | undefined =
+    canCopyShareLink && !editing
+      ? {
+          label: 'Copy share link',
+          icon: <PaperPlaneTilt aria-hidden className="h-4 w-4" />,
+          loading: sending,
+          onClick: () => void handleSend(),
+        }
+      : undefined;
+
+  const quoteMenuGroups: DetailHeaderMenuGroup[] = [];
+
+  if (!editing) {
+    const editActions: DetailHeaderAction[] = [];
+
+    if (editable) {
+      editActions.push({
+        label: 'Edit draft',
+        icon: <Pencil aria-hidden className="h-4 w-4" />,
+        onClick: () => setEditing(true),
+      });
+    }
+
+    if (canStartRevision(quote) && primaryAction?.label !== 'Create revision') {
+      editActions.push({
+        label: 'Create revision',
+        icon: <ArrowCounterClockwise aria-hidden className="h-4 w-4" />,
+        onClick: startRevision,
+      });
+    }
+
+    if (editActions.length > 0) {
+      quoteMenuGroups.push({ label: 'Edit', actions: editActions });
+    }
+
+    if (publicUrl) {
+      const shareActions: DetailHeaderAction[] = [];
+
+      if (!canCopyShareLink) {
+        shareActions.push({
+          label: 'Copy client link',
+          icon: <Copy aria-hidden className="h-4 w-4" />,
+          onClick: () => void copyPublicLink(),
+          closeOnSelect: false,
+        });
+      }
+
+      shareActions.push({
+        label: 'Preview as client',
+        icon: <ArrowSquareOut aria-hidden className="h-4 w-4" />,
+        href: publicUrl,
+        external: true,
+      });
+
+      quoteMenuGroups.push({ label: 'Share', actions: shareActions });
+    }
+
+    if (quote.status !== 'draft') {
+      quoteMenuGroups.push({
+        label: 'Document',
+        content: (
+          <DocumentPdfAction
+            documentType="quote"
+            sourceId={quote.id}
+            issued
+            className="px-1 pb-1"
+          />
+        ),
+      });
+    }
+  }
+
   return (
       <main className="w-full space-y-6 p-4 pb-32 sm:p-6 sm:pb-6 lg:p-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <BackLink href="/quotes" label="Quotes" />
-        <div className="hidden flex-wrap gap-2 sm:flex">
-          {editable && !editing && (
-            <Button variant="outline" zone="calm" onClick={() => setEditing(true)}>
-              <Pencil aria-hidden className="h-4 w-4" />
-              Edit draft
-            </Button>
-          )}
-          {!editable && canStartRevision(quote) && !editing && (
-            <Button
-              variant="outline"
-              zone="calm"
-              onClick={() => {
-                populateForm(quote);
-                setRevisionMode(true);
-                setEditing(true);
-              }}
-            >
-              <ArrowCounterClockwise aria-hidden className="h-4 w-4" />
-              Create revision
-            </Button>
-          )}
-          {editable && !editing && (
-            <Button zone="calm" onClick={() => setShowApproveDialog(true)}>
-              <CheckCircle aria-hidden className="h-4 w-4" />
-              Approve & issue
-            </Button>
-          )}
-          {['issued', 'sent', 'viewed', 'review_requested'].includes(quote.status) && (
-            <Button zone="calm" loading={sending} onClick={() => void handleSend()}>
-              <PaperPlaneTilt aria-hidden className="h-4 w-4" />
-              Copy share link
-            </Button>
-          )}
-          {quote.status === 'accepted' && !editing && (
-            <Button zone="calm" loading={converting} onClick={() => void handleConvert()}>
-              Convert to invoice
-            </Button>
-          )}
-          {quote.status !== 'draft' && (
-            <DocumentPdfAction
-              documentType="quote"
-              sourceId={quote.id}
-              issued
-            />
-          )}
-
-        </div>
-      </div>
-
         {notice?.kind === 'error' && (
             <Alert
                 variant="error"
@@ -495,21 +576,28 @@ export default function QuoteDetailPage() {
             </Alert>
         )}
 
-      <section className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-        <div>
-          <p className="text-label text-text-soft">QUOTE</p>
-          <h1 className="text-title-l font-extrabold tracking-tight text-ink">
+      <DetailHeader
+        backHref="/quotes"
+        backLabel="Quotes"
+        eyebrow="Quote"
+        title={
+          <>
             {quote.quote_number}
-            <span className="ml-2 text-body text-text-soft">v{quote.version}</span>
-          </h1>
-          <p className="mt-1 text-body text-text-soft hidden sm:block">
-            {quote.client_name || 'Client'} · Created {formatDate(quote.created_at)}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <StatusPill status={displayStatus} />
-        </div>
-      </section>
+            <span className="text-body text-text-soft">v{quote.version}</span>
+          </>
+        }
+        description={
+          <span className="hidden sm:block">
+            {quote.client_name || 'Client'} · Created{' '}
+            {formatDate(quote.created_at)}
+          </span>
+        }
+        metadata={<StatusPill status={displayStatus} />}
+        primaryAction={primaryAction}
+        secondaryAction={secondaryAction}
+        menuLabel="quote"
+        menuGroups={quoteMenuGroups}
+      />
 
         {!editing && (
             <QuoteMobileSummary
@@ -1031,23 +1119,6 @@ export default function QuoteDetailPage() {
           </aside>
         </div>
       )}
-
-        {!editing && (
-            <QuoteActionBar
-                status={quote.status}
-                canEditDraft={editable}
-                canRevise={canStartRevision(quote)}
-                busy={sending || converting || issuing}
-                invoiceHref={quote.invoice_id ? `/invoices/${quote.invoice_id}` : undefined}
-                publicUrl={publicUrl}
-                onIssue={() => setShowApproveDialog(true)}
-                onShare={() => void handleShareWhatsApp()}
-                onConvert={() => void handleConvert()}
-                onEdit={() => setEditing(true)}
-                onRevise={() => { populateForm(quote); setRevisionMode(true); setEditing(true); }}
-                onCopy={() => void copyPublicLink()}
-            />
-        )}
 
         {quote && (
         <Dialog

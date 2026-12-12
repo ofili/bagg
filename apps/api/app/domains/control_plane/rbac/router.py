@@ -8,6 +8,9 @@ from app.core.database import get_db
 from app.domains.admin_auth.models import AdminUser
 from app.domains.admin_auth.step_up import require_step_up
 from app.domains.control_plane.context import ControlRequestContext
+from app.domains.control_plane.rbac.denial_audit import (
+    persist_rbac_denial,
+)
 from app.domains.control_plane.rbac.models import (
     AdminRole,
     AdminRoleAssignment,
@@ -216,12 +219,37 @@ async def create_role_assignment(
         await db.commit()
         await db.refresh(assignment)
         return assignment
+
     except RBACError as exc:
-        await db.rollback()
+        if (
+            exc.status_code == 403
+            and exc.message.startswith(
+                "You cannot assign a role containing permissions"
+            )
+        ):
+            await persist_rbac_denial(
+                db,
+                actor_id=context.staff.id,
+                action="control_plane.role.assignment.denied",
+                target_type="admin_user",
+                target_id=payload.admin_user_id,
+                reason_code="permission_bundle_exceeds_actor_permissions",
+                metadata={
+                    "target_admin_id": payload.admin_user_id,
+                    "role_key": payload.role_key.strip().lower(),
+                    "scope_type": payload.scope_type,
+                    "scope_id": payload.scope_id,
+                },
+                correlation_id=context.correlation_id,
+            )
+        else:
+            await db.rollback()
+
         raise HTTPException(
             status_code=exc.status_code,
             detail=exc.message,
         ) from exc
+
     except Exception:
         await db.rollback()
         raise
@@ -241,6 +269,33 @@ async def revoke_role_assignment(
 ):
     response.headers["Cache-Control"] = "no-store"
 
+    # Capture the target and immutable assignment scope before calling the
+    # service. The service may reject the operation after loading these rows;
+    # the denial audit must retain the actual target and scope.
+    assignment_result = await db.execute(
+        select(AdminRoleAssignment).where(
+            AdminRoleAssignment.id == assignment_id
+        )
+    )
+    existing_assignment = assignment_result.scalar_one_or_none()
+
+    denial_context: dict[str, str | None] | None = None
+
+    if existing_assignment is not None:
+        role_result = await db.execute(
+            select(AdminRole).where(
+                AdminRole.id == existing_assignment.role_id
+            )
+        )
+        existing_role = role_result.scalar_one_or_none()
+
+        denial_context = {
+            "target_admin_id": existing_assignment.admin_user_id,
+            "role_key": existing_role.key if existing_role else None,
+            "scope_type": existing_assignment.scope_type,
+            "scope_id": existing_assignment.scope_id,
+        }
+
     try:
         assignment = await revoke_role(
             db,
@@ -252,12 +307,38 @@ async def revoke_role_assignment(
         await db.commit()
         await db.refresh(assignment)
         return assignment
+
     except RBACError as exc:
-        await db.rollback()
+        if (
+            exc.status_code == 403
+            and exc.message
+            == (
+                "You do not have staff.roles.manage permission "
+                "at the assignment scope."
+            )
+            and denial_context is not None
+        ):
+            await persist_rbac_denial(
+                db,
+                actor_id=context.staff.id,
+                action="control_plane.role.revocation.denied",
+                target_type="admin_role_assignment",
+                target_id=assignment_id,
+                reason_code="missing_scope_permission",
+                metadata={
+                    "assignment_id": assignment_id,
+                    **denial_context,
+                },
+                correlation_id=context.correlation_id,
+            )
+        else:
+            await db.rollback()
+
         raise HTTPException(
             status_code=exc.status_code,
             detail=exc.message,
         ) from exc
+
     except Exception:
         await db.rollback()
         raise

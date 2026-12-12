@@ -414,3 +414,94 @@ async def test_recovery_code_is_single_use_during_login():
         )
         assert second is not None
         assert second.attempts == 1
+
+
+@pytest.mark.asyncio
+async def test_login_failure_does_not_disclose_staff_identity_state(
+    monkeypatch,
+):
+    from app.domains.admin_auth import auth_service as auth_service_module
+
+    _active_id, active_email, _ = await _create_staff()
+
+    disabled_email = _email()
+
+    async with AsyncSessionLocal() as db:
+        disabled = AdminUser(
+            email=disabled_email,
+            full_name="Disabled Login Regression Staff",
+            status=AdminUserStatus.DISABLED,
+        )
+        db.add(disabled)
+        await db.flush()
+
+        db.add(
+            AdminCredential(
+                admin_user_id=disabled.id,
+                password_hash=hash_password(PASSWORD),
+            )
+        )
+        await db.commit()
+
+    observed_hashes: list[str] = []
+    original_verify = auth_service_module.verify_password
+
+    def track_password_verification(
+        password: str,
+        encoded_hash: str,
+    ) -> bool:
+        observed_hashes.append(encoded_hash)
+        return original_verify(password, encoded_hash)
+
+    monkeypatch.setattr(
+        auth_service_module,
+        "verify_password",
+        track_password_verification,
+    )
+
+    async with _client() as client:
+        unknown_response = await client.post(
+            "/control/v1/auth/login",
+            json={
+                "email": _email(),
+                "password": PASSWORD,
+            },
+        )
+
+        incorrect_password_response = await client.post(
+            "/control/v1/auth/login",
+            json={
+                "email": active_email,
+                "password": "incorrect password supplied",
+            },
+        )
+
+        disabled_response = await client.post(
+            "/control/v1/auth/login",
+            json={
+                "email": disabled_email,
+                "password": PASSWORD,
+            },
+        )
+
+    responses = (
+        unknown_response,
+        incorrect_password_response,
+        disabled_response,
+    )
+
+    assert all(response.status_code == 401 for response in responses)
+
+    # Control Plane uses its standard error envelope, not FastAPI's
+    # default {"detail": ...} response.
+    messages = {
+        response.json()["error"]["message"]
+        for response in responses
+    }
+    assert messages == {"Email or password is incorrect."}
+
+    # Unknown and disabled identities must execute dummy scrypt verification.
+    assert observed_hashes.count(
+        auth_service_module._DUMMY_PASSWORD_HASH
+    ) >= 2
+    

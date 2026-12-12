@@ -19,13 +19,15 @@ import {
 import {
   Alert,
   Card,
-  Button,
+  DetailHeader,
   ErrorState,
-  PageHeader,
   buttonStyles,
 } from '@/components/ui';
+import type {
+  DetailHeaderAction,
+  DetailHeaderMenuGroup,
+} from '@/components/ui';
 import { DocumentPdfAction } from '@/components/documents/DocumentPdfAction';
-import { ReceiptActionBar } from '@/components/mobile/ReceiptActionBar';
 import { Money } from '@/components/money/Money';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
 import { formatDate } from '@/lib/date';
@@ -226,57 +228,59 @@ export default function ReceiptDetailPage() {
     );
   }
 
+  const primaryAction: DetailHeaderAction | undefined = receipt.share_url
+    ? {
+        label: 'Share',
+        icon: <Share2 aria-hidden className="h-4 w-4" />,
+        onClick: () => void shareReceipt(),
+      }
+    : undefined;
+
+  const secondaryAction: DetailHeaderAction | undefined = receipt.share_url
+    ? {
+        label: copied ? 'Copied' : 'Copy link',
+        icon: copied ? (
+          <Check aria-hidden className="h-4 w-4" />
+        ) : (
+          <Copy aria-hidden className="h-4 w-4" />
+        ),
+        onClick: () => void copyReceiptLink(),
+      }
+    : undefined;
+
+  const receiptMenuGroups: DetailHeaderMenuGroup[] = [
+    {
+      label: 'Document',
+      content: (
+        <DocumentPdfAction
+          documentType="receipt"
+          sourceId={receipt.id}
+          issued={receipt.is_verified}
+          className="px-1 pb-1"
+        />
+      ),
+      actions: [
+        {
+          label: 'Print',
+          icon: <Printer aria-hidden className="h-4 w-4" />,
+          onClick: () => window.print(),
+        },
+      ],
+    },
+  ];
+
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-4 pb-32 sm:p-6 sm:pb-6 lg:p-8">
-      <PageHeader
+      <DetailHeader
+        backHref="/receipts"
+        backLabel="Receipts"
         eyebrow="Payment receipt"
         title={receipt.receipt_number}
         description={`Issued payment receipt · ${formatDate(receipt.payment_date)}`}
-        actions={
-          <>
-            <BackLink href="/receipts" label="Receipts" />
-
-            <DocumentPdfAction
-              documentType="receipt"
-              sourceId={receipt.id}
-              issued={receipt.is_verified}
-            />
-
-            <div className="hidden flex-wrap gap-2 sm:flex print:hidden">
-              <Button
-                zone="calm"
-                variant="outline"
-                onClick={() => window.print()}
-              >
-                <Printer aria-hidden className="h-4 w-4" />
-                Print
-              </Button>
-
-              <Button
-                zone="calm"
-                variant="outline"
-                onClick={() => void copyReceiptLink()}
-                disabled={!receipt.share_url}
-              >
-                {copied ? (
-                  <Check aria-hidden className="h-4 w-4" />
-                ) : (
-                  <Copy aria-hidden className="h-4 w-4" />
-                )}
-                {copied ? 'Copied' : 'Copy link'}
-              </Button>
-
-              <Button
-                zone="expressive"
-                onClick={() => void shareReceipt()}
-                disabled={!receipt.share_url}
-              >
-                <Share2 aria-hidden className="h-4 w-4" />
-                Share
-              </Button>
-            </div>
-          </>
-        }
+        primaryAction={primaryAction}
+        secondaryAction={secondaryAction}
+        menuLabel="receipt"
+        menuGroups={receiptMenuGroups}
       />
 
       {shareError && (
@@ -502,12 +506,6 @@ export default function ReceiptDetailPage() {
         </div>
       </Card>
 
-      <ReceiptActionBar
-        canShare={!!receipt.share_url}
-        copied={copied}
-        onShare={() => void shareReceipt()}
-        onCopy={() => void copyReceiptLink()}
-      />
     </div>
   );
 }

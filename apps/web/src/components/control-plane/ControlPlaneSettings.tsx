@@ -281,9 +281,12 @@ export function ControlPlaneSettings() {
                 Platform security policy
               </h2>
               <p className="text-body text-text-soft">
-                Server-enforced configuration for the Bagg Control
-                Plane. Changes apply to new and existing sessions
-                immediately.
+                Session lifetime changes apply to newly issued staff
+                sessions. Existing sessions retain their recorded expiry
+                unless explicitly revoked. Lockout thresholds and durations
+                govern subsequent authentication attempts and future
+                lockouts. Password reset-link lifetime applies to newly
+                issued links.
               </p>
             </div>
           </div>

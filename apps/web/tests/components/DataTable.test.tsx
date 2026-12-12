@@ -183,6 +183,57 @@ describe('DataTable', () => {
     });
   });
 
+  describe('narrow screens', () => {
+    const responsive: ColumnDef<Row>[] = [
+      { ...COLUMNS[0], linkToRow: true, mobile: 'title' },
+      { key: 'issued', header: 'Issued', hideBelow: 'xl', render: () => '1 Dec' },
+      { key: 'due', header: 'Due', mobile: 'subtitle', renderMobile: (row) => `due ${row.id}`, render: () => '8 Dec' },
+      { ...COLUMNS[1], mobile: 'trailing' },
+      { key: 'status', header: 'Status', mobile: 'badge', render: () => 'Sent' },
+      { key: 'secret', header: 'Secret', render: () => 'not on phones' },
+    ];
+
+    it('hides a column, header and cells together, below the width it names', () => {
+      renderTable({ columns: responsive });
+
+      const header = within(table()).getByRole('columnheader', { name: 'Issued' });
+      expect(header.className).toContain('hidden');
+      expect(header.className).toContain('xl:table-cell');
+      const cell = within(table()).getAllByRole('row')[1].querySelectorAll('td')[1];
+      expect(cell.className).toContain('xl:table-cell');
+      expect(within(table()).getByRole('columnheader', { name: 'Due' }).className).not.toContain('hidden');
+    });
+
+    it('builds the phone card from the columns when the page passes none', () => {
+      renderTable({ columns: responsive, renderMobileCard: undefined, getRowHref: (row) => `/invoices/${row.id}` });
+
+      const card = screen.getAllByRole('listitem')[0];
+      // Title as a real link, a line under it, the amount and badge on the right.
+      expect(within(card).getByRole('link', { name: 'INV-1' }).getAttribute('href')).toBe('/invoices/a');
+      expect(card.textContent).toContain('due a');
+      expect(card.textContent).toContain('Sent');
+      // A column with no role stays off the phone.
+      expect(card.textContent).not.toContain('not on phones');
+      expect(card.textContent).not.toContain('1 Dec');
+    });
+
+    it('leaves a subtitle out for a row when its renderMobile returns nothing', () => {
+      const quiet: ColumnDef<Row>[] = [
+        { ...COLUMNS[0], mobile: 'title' },
+        { key: 'due', header: 'Due', mobile: 'subtitle', renderMobile: () => null, render: () => '8 Dec' },
+      ];
+      renderTable({ columns: quiet, renderMobileCard: undefined });
+
+      expect(screen.getAllByRole('listitem')[0].querySelector('p')).toBeNull();
+    });
+
+    it('still uses a page-supplied card when there is one', () => {
+      renderTable({ columns: responsive, renderMobileCard: () => <div>custom card</div> });
+
+      expect(screen.getAllByText('custom card')).toHaveLength(2);
+    });
+  });
+
   describe('a real link in the naming column', () => {
     const linked: ColumnDef<Row>[] = [{ ...COLUMNS[0], linkToRow: true }, COLUMNS[1]];
 

@@ -260,6 +260,7 @@ export default function RecurringInvoicesPage() {
       header: "Schedule",
       sortable: true,
       linkToRow: true,
+      mobile: "title",
       render: (schedule) => (
         <>
           <span className="block font-black text-ink">{schedule.name}</span>
@@ -272,12 +273,18 @@ export default function RecurringInvoicesPage() {
     {
       key: "frequency",
       header: "Repeats",
+      mobile: "subtitle",
       render: (schedule) => describeFrequency(schedule.frequency, schedule.interval),
     },
     {
       key: "next_run_date",
       header: "Next invoice",
       sortable: true,
+      mobile: "subtitle",
+      renderMobile: (schedule) =>
+        schedule.status === "active"
+          ? `Next ${formatDate(schedule.next_run_date)}`
+          : null,
       render: nextInvoice,
     },
     {
@@ -285,6 +292,7 @@ export default function RecurringInvoicesPage() {
       header: "Per invoice",
       align: "right",
       sortable: true,
+      mobile: "trailing",
       render: (schedule) => (
         <Money
           amountMinor={netPayableMinor(schedule)}
@@ -293,39 +301,8 @@ export default function RecurringInvoicesPage() {
         />
       ),
     },
-    { key: "status", header: "Status", render: statusPill },
+    { key: "status", header: "Status", mobile: "badge", render: statusPill },
   ];
-
-  const renderMobileCard = (schedule: RecurringSchedule) => (
-    <div className="border-brut border-ink bg-surface p-4 shadow-brut-sm">
-      <div className="flex items-start justify-between gap-3">
-        <Link
-          href={`/recurring-invoices/${schedule.id}`}
-          className="min-w-0 font-black text-ink"
-        >
-          {schedule.name}
-        </Link>
-        {statusPill(schedule)}
-      </div>
-      <p className="mt-0.5 text-caption text-text-soft">
-        {clientName(schedule)} · {describeFrequency(schedule.frequency, schedule.interval)}
-      </p>
-      <div className="mt-3 flex items-end justify-between gap-3 border-t border-line pt-3">
-        <div>
-          <p className="text-caption text-text-soft">Next invoice</p>
-          <p className="font-bold text-ink">{nextInvoice(schedule)}</p>
-        </div>
-        <div className="text-right">
-          <Money
-            amountMinor={netPayableMinor(schedule)}
-            currency={schedule.currency}
-            className="text-title font-black text-ink"
-          />
-          <p className="text-caption text-text-muted">per invoice</p>
-        </div>
-      </div>
-    </div>
-  );
 
   const emptyState = selectedStatus ? (
     <p className="px-6 py-12 text-center text-body text-text-muted">
@@ -430,7 +407,6 @@ export default function RecurringInvoicesPage() {
           sortBy={sortBy}
           sortOrder={sortOrder}
           onSort={handleSort}
-          renderMobileCard={renderMobileCard}
         />
         {!loading && !error && total > schedules.length && (
           <p className="mt-3 text-caption text-text-soft">

@@ -19,6 +19,9 @@ from app.domains.admin_auth.schemas import (
 from app.domains.admin_auth.service import AdminAuthError, AdminUserService
 from app.domains.admin_auth.step_up import require_step_up
 from app.domains.control_plane.context import ControlRequestContext
+from app.domains.control_plane.rbac.denial_audit import (
+    persist_rbac_denial,
+)
 from app.domains.control_plane.rbac.models import (
     AdminRole,
     AdminRoleAssignment,
@@ -198,12 +201,43 @@ async def invite_staff_account(
 ):
     role_key = (payload.role_key or "support").strip().lower()
     reason = (payload.reason or f"Invited as {role_key}.").strip()
+    invited_email = str(payload.email).strip().lower()
 
-    await _preflight_role(db, actor_id=context.staff.id, role_key=role_key)
+    try:
+        await _preflight_role(
+            db,
+            actor_id=context.staff.id,
+            role_key=role_key,
+        )
+    except HTTPException as exc:
+        if (
+            exc.status_code == status.HTTP_403_FORBIDDEN
+            and exc.detail
+            == "You cannot grant a role containing permissions you do not hold."
+        ):
+            await persist_rbac_denial(
+                db,
+                actor_id=context.staff.id,
+                action="control_plane.staff.invitation.denied",
+                target_type="staff_invitation",
+                target_id=invited_email,
+                reason_code="invitation_role_escalation",
+                metadata={
+                    "attempted_email": invited_email,
+                    "role_key": role_key,
+                    "requested_scope_type": "platform",
+                    "requested_scope_id": None,
+                },
+                correlation_id=context.correlation_id,
+            )
+        else:
+            await db.rollback()
+
+        raise
 
     try:
         admin = await AdminUserService(db).provision_staff_user(
-            email=str(payload.email),
+            email=invited_email,
             full_name=payload.full_name,
             invited_by_admin_id=context.staff.id,
             commit=False,

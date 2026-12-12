@@ -24,6 +24,21 @@ export type ColumnDef<TRow> = {
    * the record.
    */
   linkToRow?: boolean;
+  /**
+   * Hide this column below a screen width, so a table can show fewer columns
+   * on a narrow screen instead of scrolling sideways. The column's content can
+   * still appear on phones through `mobile`.
+   */
+  hideBelow?: 'lg' | 'xl';
+  /**
+   * Where this column's content goes in the phone card the table builds when a
+   * page does not pass renderMobileCard: the title block, a line under it, the
+   * amount on the right, or the badge under that. 'hidden' (the default) leaves
+   * it out. Use at most one 'title' and one 'trailing' column.
+   */
+  mobile?: 'title' | 'subtitle' | 'trailing' | 'badge' | 'hidden';
+  /** A shorter version of the content for the phone card, when render is too wide for it. */
+  renderMobile?: (row: TRow) => React.ReactNode;
   render: (row: TRow) => React.ReactNode;
 };
 
@@ -37,7 +52,12 @@ type DataTableProps<TRow> = {
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
   onSort?: (key: string) => void;
-  renderMobileCard: (row: TRow) => React.ReactNode;
+  /**
+   * Builds the card shown on phones. Optional: without it the table builds one
+   * from the columns' `mobile` roles. Pass it only when a page needs more than
+   * that, such as swipe actions.
+   */
+  renderMobileCard?: (row: TRow) => React.ReactNode;
   caption?: string;
   tableClassName?: string;
   onRowClick?: (row: TRow) => void;
@@ -45,6 +65,13 @@ type DataTableProps<TRow> = {
   /** Accessible name for a clickable row, such as "Open Monthly retainer". Defaults to "Open record". */
   rowLabel?: (row: TRow) => string;
 };
+
+const hideBelowClass = (column: { hideBelow?: 'lg' | 'xl' }) =>
+  column.hideBelow === 'xl'
+    ? 'hidden xl:table-cell'
+    : column.hideBelow === 'lg'
+      ? 'hidden lg:table-cell'
+      : undefined;
 
 const alignClass = {
   left: 'text-left',
@@ -109,6 +136,68 @@ function SortIcon({
   );
 }
 
+/**
+ * The phone card built from the columns' `mobile` roles: the title block on
+ * the left (a real link when the column asks for one), lines under it, and the
+ * amount with a badge on the right.
+ */
+function DefaultMobileCard<TRow>({
+  row,
+  columns,
+  href,
+}: {
+  row: TRow;
+  columns: ColumnDef<TRow>[];
+  href?: string;
+}) {
+  const content = (column: ColumnDef<TRow>) =>
+    (column.renderMobile ?? column.render)(row);
+  const withRole = (role: NonNullable<ColumnDef<TRow>['mobile']>) =>
+    columns.filter((column) => column.mobile === role);
+
+  const [title] = withRole('title');
+  const subtitles = withRole('subtitle');
+  // A column can opt out for one row by returning nothing from renderMobile.
+  const subtitleItems = subtitles
+    .map((column) => ({ key: column.key, node: content(column) }))
+    .filter(({ node }) => node !== null && node !== undefined && node !== false);
+  const [trailing] = withRole('trailing');
+  const [badge] = withRole('badge');
+
+  return (
+    <div className="border-brut border-ink bg-surface p-4 shadow-brut-sm">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          {title &&
+            (title.linkToRow && href ? (
+              <Link
+                href={href}
+                className="block text-inherit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+              >
+                {content(title)}
+              </Link>
+            ) : (
+              content(title)
+            ))}
+          {subtitleItems.length > 0 && (
+            <p className="mt-1 flex flex-wrap gap-x-2 text-caption text-text-soft">
+              {subtitleItems.map(({ key, node }) => (
+                <span key={key}>{node}</span>
+              ))}
+            </p>
+          )}
+        </div>
+        {(trailing || badge) && (
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            {trailing && <div className="text-right">{content(trailing)}</div>}
+            {badge && <div>{content(badge)}</div>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function LoadingTable<TRow>({
   columns,
   tableClassName,
@@ -138,7 +227,8 @@ function LoadingTable<TRow>({
                   className={cn(
                     headerCellClass,
                     alignClass[column.align ?? 'left'],
-                    column.headerClassName,
+                    hideBelowClass(column),
+                        column.headerClassName,
                   )}
                 >
                   {column.header}
@@ -156,7 +246,8 @@ function LoadingTable<TRow>({
                     className={cn(
                       'px-4 py-4',
                       alignClass[column.align ?? 'left'],
-                      column.cellClassName,
+                      hideBelowClass(column),
+                        column.cellClassName,
                     )}
                   >
                     <div
@@ -322,6 +413,7 @@ export function DataTable<TRow>({
                       className={cn(
                         headerCellClass,
                         alignClass[column.align ?? 'left'],
+                        hideBelowClass(column),
                         column.headerClassName,
                       )}
                       aria-sort={
@@ -414,6 +506,7 @@ export function DataTable<TRow>({
                       className={cn(
                         'px-4 py-4 align-middle',
                         alignClass[column.align ?? 'left'],
+                        hideBelowClass(column),
                         column.cellClassName,
                       )}
                     >
@@ -463,7 +556,15 @@ export function DataTable<TRow>({
               ],
             )}
           >
-            {renderMobileCard(row)}
+            {renderMobileCard ? (
+              renderMobileCard(row)
+            ) : (
+              <DefaultMobileCard
+                row={row}
+                columns={columns}
+                href={getRowHref?.(row)}
+              />
+            )}
           </li>
         ))}
       </ul>

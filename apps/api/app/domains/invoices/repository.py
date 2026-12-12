@@ -36,6 +36,10 @@ class InvoiceRepository:
         "issue_date": Invoice.issue_date,
         "due_date": Invoice.due_date,
         "total_minor": Invoice.total_minor,
+        # What is still owed. Never negative, so an overpayment sorts as nothing due.
+        "amount_due": func.greatest(
+            Invoice.total_minor - Invoice.amount_paid_minor, 0
+        ),
         "status": Invoice.status,
         "created_at": Invoice.created_at,
     }

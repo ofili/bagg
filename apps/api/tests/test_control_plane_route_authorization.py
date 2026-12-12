@@ -432,3 +432,94 @@ async def test_workspace_scoped_permission_cannot_cross_workspace_boundary(
 
     assert same_workspace.status_code == 404, same_workspace.text
     assert other_workspace.status_code == 403, other_workspace.text
+
+
+    @pytest.mark.asyncio
+    async def test_customer_session_is_denied_by_every_control_plane_route():
+        from app.main import app
+    
+        email = f"customer-boundary-{uuid.uuid4().hex[:12]}@example.com"
+    
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            await authenticate_test_user(client, email)
+    
+            customer_token = client.cookies.get("bagg_session")
+            assert customer_token
+    
+            cookie_names = {cookie.name for cookie in client.cookies.jar}
+            assert "bagg_session" in cookie_names
+            assert ADMIN_SESSION_COOKIE_NAME not in cookie_names
+    
+            await _assert_identity_rejected(
+                client,
+                identity_description="customer-only session cookie",
+            )
+    
+            # The customer token must not become a staff credential when
+            # presented through the Authorization header instead.
+            client.cookies.clear()
+            client.headers["Authorization"] = f"Bearer {customer_token}"
+    
+            await _assert_identity_rejected(
+                client,
+                identity_description="customer Bearer token",
+            )
+
+
+    @pytest.mark.asyncio
+    async def test_disabled_staff_identity_is_denied_by_every_control_plane_route():
+        from app.main import app
+    
+        email = f"disabled-staff-{uuid.uuid4().hex[:12]}@example.com"
+    
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            await authenticate_staff(
+                client,
+                email,
+                status="disabled",
+                role_key="platform_owner",
+            )
+    
+            await _assert_identity_rejected(
+                client,
+                identity_description="disabled staff identity",
+            )
+
+
+    @pytest.mark.asyncio
+    async def test_staff_session_is_denied_by_customer_api_routes():
+        from app.main import app
+    
+        email = f"staff-customer-boundary-{uuid.uuid4().hex[:12]}@example.com"
+    
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            await authenticate_staff(
+                client,
+                email,
+                role_key="platform_owner",
+            )
+    
+            assert client.cookies.get(ADMIN_SESSION_COOKIE_NAME)
+            assert client.cookies.get("bagg_session") is None
+    
+            for method, path in (
+                ("GET", "/auth/me"),
+                ("GET", "/users/me"),
+                ("GET", "/workspaces/current"),
+            ):
+                response = await client.request(method, path)
+    
+                assert response.status_code == 401, (
+                    f"Expected staff-only session to be rejected by "
+                    f"{method} {path}; received "
+                    f"{response.status_code}: {response.text}"
+                )

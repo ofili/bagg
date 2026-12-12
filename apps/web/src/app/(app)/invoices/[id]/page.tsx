@@ -14,7 +14,6 @@ import {
   CheckCircleIcon,
   ClockCounterClockwiseIcon,
   CopyIcon,
-  DotsThreeIcon,
   FileTextIcon,
   ReceiptIcon,
   ScrollIcon,
@@ -26,7 +25,6 @@ import {
 import { DocumentPdfAction } from '@/components/documents/DocumentPdfAction';
 import { DocumentComments } from '@/components/comments/DocumentComments';
 import { InvoiceDocument } from '@/components/invoice';
-import { InvoiceActionBar } from '@/components/mobile/InvoiceActionBar';
 import { InvoiceMobileSummary } from '@/components/mobile/InvoiceMobileSummary';
 import { UpgradeModal } from '@/components/billing';
 import { MoneyField } from '@/components/ui/MoneyField';
@@ -40,11 +38,16 @@ import {
   Card,
   Checkbox,
   DateField,
+  DetailHeader,
   Dialog,
   EmailField,
   ErrorState,
   TextField,
   buttonStyles,
+} from '@/components/ui';
+import type {
+  DetailHeaderAction,
+  DetailHeaderMenuGroup,
 } from '@/components/ui';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
 import { useInvoiceDetail } from '@/hooks/useInvoiceDetail';
@@ -73,8 +76,6 @@ import {
   validateRecordPayment,
   type PaymentClaim,
 } from '@/lib/invoice-detail';
-import { BackLink } from '@/components/navigation/BackLink';
-
 export default function InvoiceDetailPage() {
   const params = useParams();
   const invoiceId = Array.isArray(params?.id)
@@ -617,17 +618,152 @@ export default function InvoiceDetailPage() {
     />
   );
 
+  const primaryAction: DetailHeaderAction | undefined = hasPendingClaims
+    ? {
+        label:
+          pendingClaims.length === 1
+            ? 'Review payment'
+            : `Review ${pendingClaims.length} payments`,
+        icon: <WarningCircleIcon aria-hidden className="h-4 w-4" />,
+        onClick: scrollToClaims,
+      }
+    : invoice.status === 'draft'
+      ? {
+          label: 'Approve & issue',
+          loading: sendingInvoice,
+          onClick: handleFinalizeInvoice,
+        }
+      : ['issued', 'sent', 'viewed'].includes(invoice.status)
+        ? {
+            label:
+              invoice.status === 'issued' ? 'Send invoice' : 'Send again',
+            loading: sendingInvoice,
+            onClick: openInvoiceDelivery,
+          }
+        : canRecordPayment
+          ? {
+              label: 'Record payment',
+              icon: <ReceiptIcon aria-hidden className="h-4 w-4" />,
+              onClick: openReceiptModal,
+            }
+          : primaryReceipt
+            ? {
+                label: 'View receipt',
+                icon: <ReceiptIcon aria-hidden className="h-4 w-4" />,
+                href: `/receipts/${encodeURIComponent(primaryReceipt.id)}`,
+              }
+            : undefined;
+
+  const invoiceMenuGroups: DetailHeaderMenuGroup[] = [];
+
+  if (invoice.share_token && invoice.status !== 'draft') {
+    const shareActions: DetailHeaderAction[] = [
+      {
+        label: copied ? 'Copied link' : 'Copy invoice link',
+        icon: copied ? (
+          <CheckIcon aria-hidden className="h-4 w-4" />
+        ) : (
+          <CopyIcon aria-hidden className="h-4 w-4" />
+        ),
+        onClick: copyShareLink,
+        closeOnSelect: false,
+      },
+      {
+        label: 'Open client view',
+        icon: <ArrowSquareOutIcon aria-hidden className="h-4 w-4" />,
+        href: `/i/${invoice.share_token}`,
+        external: true,
+      },
+    ];
+
+    if (whatsappHref) {
+      shareActions.push({
+        label: 'Share on WhatsApp',
+        icon: <ShareNetworkIcon aria-hidden className="h-4 w-4" />,
+        href: whatsappHref,
+        external: true,
+      });
+    }
+
+    if (invoice.latest_receipt?.share_token && !primaryReceipt) {
+      shareActions.push({
+        label: 'Official receipt',
+        icon: <ReceiptIcon aria-hidden className="h-4 w-4" />,
+        href: `/r/${invoice.latest_receipt.share_token}`,
+      });
+    }
+
+    invoiceMenuGroups.push({ label: 'Share', actions: shareActions });
+  }
+
+  if (invoice.status !== 'draft') {
+    invoiceMenuGroups.push({
+      label: 'Document',
+      content: (
+        <DocumentPdfAction
+          documentType="invoice"
+          sourceId={invoice.id}
+          issued
+          className="px-1 pb-1"
+        />
+      ),
+      actions: [
+        {
+          label: 'Print / save as PDF',
+          icon: <FileTextIcon aria-hidden className="h-4 w-4" />,
+          onClick: () => window.print(),
+        },
+      ],
+    });
+  }
+
+  const manageActions: DetailHeaderAction[] = [];
+
+  if (canRecall) {
+    manageActions.push({
+      label: 'Recall invoice',
+      icon: <ArrowUUpLeftIcon aria-hidden className="h-4 w-4" />,
+      onClick: () => setShowRecallDialog(true),
+    });
+  }
+
+  if (showWhtAction) {
+    manageActions.push({
+      label: invoice.wht_credit_note_number
+        ? 'WHT reference'
+        : 'Record WHT',
+      icon: <ScrollIcon aria-hidden className="h-4 w-4" />,
+      onClick: () => {
+        setWhtCreditNoteNumber(invoice.wht_credit_note_number || '');
+        setShowWhtDialog(true);
+      },
+    });
+  }
+
+  if (invoice.share_token && invoice.status !== 'draft') {
+    manageActions.push({
+      label: regeneratingLink
+        ? 'Regenerating link…'
+        : 'Regenerate share link',
+      icon: <ArrowCounterClockwiseIcon aria-hidden className="h-4 w-4" />,
+      disabled: regeneratingLink,
+      onClick: handleRegenerateShareLink,
+    });
+  }
+
+  if (manageActions.length > 0) {
+    invoiceMenuGroups.push({ label: 'Manage', actions: manageActions });
+  }
+
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 pb-32 sm:p-6 sm:pb-6 lg:p-8">
-      {/* Compact invoice header */}
-      <header className="flex flex-col gap-4 border-b border-line-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 space-y-3">
-          <BackLink href="/invoices" label="Invoices" />
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="break-words text-title-l font-extrabold tracking-tight text-ink">
-              {invoice.invoice_number}
-            </h1>
+      <DetailHeader
+        backHref="/invoices"
+        backLabel="Invoices"
+        eyebrow="Invoice"
+        title={
+          <>
+            <span className="break-words">{invoice.invoice_number}</span>
 
             <StatusPill
               status={invoice.status}
@@ -650,199 +786,26 @@ export default function InvoiceDetailPage() {
                 <span>{invoice.recurring_label || 'Recurring'}</span>
               </Link>
             )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body text-text-soft">
+          </>
+        }
+        description={
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>{invoice.client_name || 'Client'}</span>
             <span aria-hidden>·</span>
             <span>Due {formatDate(invoice.due_date)}</span>
           </div>
-
-          {invoice.recurring_period_key && (
+        }
+        metadata={
+          invoice.recurring_period_key ? (
             <p className="text-caption text-text-muted">
               Recurring period: {invoice.recurring_period_key}
             </p>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2 self-start">
-          <div className="hidden shrink-0 items-center gap-2 sm:flex">
-            {hasPendingClaims ? (
-              <Button zone="expressive" onClick={scrollToClaims}>
-                <WarningCircleIcon aria-hidden className="h-4 w-4" />
-                Review payment{pendingClaims.length === 1 ? '' : 's'}
-              </Button>
-            ) : invoice.status === 'draft' ? (
-              <Button
-                zone="calm"
-                loading={sendingInvoice}
-                onClick={handleFinalizeInvoice}
-              >
-                Approve & issue
-              </Button>
-            ) : ['issued', 'sent', 'viewed'].includes(invoice.status) ? (
-              <Button
-                zone="calm"
-                loading={sendingInvoice}
-                onClick={openInvoiceDelivery}
-              >
-                {invoice.status === 'issued' ? 'Send invoice' : 'Send again'}
-              </Button>
-            ) : canRecordPayment ? (
-              <Button zone="expressive" onClick={openReceiptModal}>
-                <ReceiptIcon aria-hidden className="h-4 w-4" />
-                Record payment
-              </Button>
-            ) : primaryReceipt ? (
-              <Link
-                href={`/receipts/${encodeURIComponent(primaryReceipt.id)}`}
-                className={buttonStyles({
-                  variant: 'primary',
-                  zone: 'expressive',
-                })}
-              >
-                <ReceiptIcon aria-hidden className="h-4 w-4" />
-                View receipt
-              </Link>
-            ) : null}
-          </div>
-
-          <details className="relative">
-            <summary
-              aria-label="More invoice actions"
-              title="More actions"
-              className="flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded-btn border-brut-thin border-ink bg-surface px-3 text-text transition-colors hover:bg-surface-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&::-webkit-details-marker]:hidden"
-            >
-              <DotsThreeIcon aria-hidden className="h-6 w-6" />
-              <span className="sr-only">More actions</span>
-            </summary>
-
-            <div className="absolute right-0 z-30 mt-2 w-64 border-brut border-ink bg-surface p-2 shadow-brut">
-              {invoice.share_token && invoice.status !== 'draft' && (
-                <div className="space-y-1 border-b border-line-subtle pb-2">
-                  <p className="px-3 py-1 text-caption font-bold uppercase tracking-wide text-text-muted">
-                    Share
-                  </p>
-
-                  <button
-                    type="button"
-                    onClick={copyShareLink}
-                    className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-body font-medium hover:bg-surface-tint"
-                  >
-                    {copied ? (
-                      <CheckIcon aria-hidden className="h-4 w-4" />
-                    ) : (
-                      <CopyIcon aria-hidden className="h-4 w-4" />
-                    )}
-                    {copied ? 'Copied link' : 'Copy invoice link'}
-                  </button>
-
-                  <Link
-                    href={`/i/${invoice.share_token}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex min-h-10 items-center gap-2 px-3 text-body font-medium hover:bg-surface-tint"
-                  >
-                    <ArrowSquareOutIcon aria-hidden className="h-4 w-4" />
-                    Open client view
-                  </Link>
-
-                  {whatsappHref && (
-                    <a
-                      href={whatsappHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex min-h-10 items-center gap-2 px-3 text-body font-medium hover:bg-surface-tint"
-                    >
-                      <ShareNetworkIcon aria-hidden className="h-4 w-4" />
-                      Share on WhatsApp
-                    </a>
-                  )}
-                </div>
-              )}
-
-              <div className="space-y-2 border-b border-line-subtle py-2">
-                <p className="px-3 py-1 text-caption font-bold uppercase tracking-wide text-text-muted">
-                  Document
-                </p>
-
-                {invoice.status !== 'draft' && (
-                  <DocumentPdfAction
-                    documentType="invoice"
-                    sourceId={invoice.id}
-                    issued
-                  />
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-body font-medium hover:bg-surface-tint"
-                >
-                  <FileTextIcon aria-hidden className="h-4 w-4" />
-                  Print / save as PDF
-                </button>
-              </div>
-
-              {(canRecall ||
-                showWhtAction ||
-                (invoice.share_token && invoice.status !== 'draft')) && (
-                <div className="space-y-1 pt-2">
-                  <p className="px-3 py-1 text-caption font-bold uppercase tracking-wide text-text-muted">
-                    Manage
-                  </p>
-
-                  {canRecall && (
-                    <button
-                      type="button"
-                      onClick={() => setShowRecallDialog(true)}
-                      className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-body font-medium hover:bg-surface-tint"
-                    >
-                      <ArrowUUpLeftIcon aria-hidden className="h-4 w-4" />
-                      Recall invoice
-                    </button>
-                  )}
-
-                  {showWhtAction && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setWhtCreditNoteNumber(
-                          invoice.wht_credit_note_number || '',
-                        );
-                        setShowWhtDialog(true);
-                      }}
-                      className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-body font-medium hover:bg-surface-tint"
-                    >
-                      <ScrollIcon aria-hidden className="h-4 w-4" />
-                      {invoice.wht_credit_note_number
-                        ? 'WHT reference'
-                        : 'Record WHT'}
-                    </button>
-                  )}
-
-                  {invoice.share_token && invoice.status !== 'draft' && (
-                    <button
-                      type="button"
-                      disabled={regeneratingLink}
-                      onClick={handleRegenerateShareLink}
-                      className="flex min-h-10 w-full items-center gap-2 px-3 text-left text-body font-medium hover:bg-surface-tint disabled:opacity-50"
-                    >
-                      <ArrowCounterClockwiseIcon
-                        aria-hidden
-                        className="h-4 w-4"
-                      />
-                      {regeneratingLink
-                        ? 'Regenerating link…'
-                        : 'Regenerate share link'}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </details>
-        </div>
-      </header>
+          ) : undefined
+        }
+        primaryAction={primaryAction}
+        menuLabel="invoice"
+        menuGroups={invoiceMenuGroups}
+      />
 
       {/* Action feedback */}
       {actionError && (
@@ -1413,49 +1376,6 @@ export default function InvoiceDetailPage() {
           )}
         </aside>
       </div>
-
-      {/* Mobile action bar */}
-      <InvoiceActionBar
-        status={invoice.status}
-        pendingClaims={pendingClaims.length}
-        canRecordPayment={canRecordPayment}
-        busy={
-          sendingInvoice ||
-          saving ||
-          confirmingClaimId !== null ||
-          savingClaimReject
-        }
-        onIssue={handleFinalizeInvoice}
-        onSend={openInvoiceDelivery}
-        onRecord={openReceiptModal}
-        onReviewClaims={() =>
-          document.getElementById('claims')?.scrollIntoView({
-            behavior: window.matchMedia(
-              '(prefers-reduced-motion: reduce)',
-            ).matches
-              ? 'auto'
-              : 'smooth',
-            block: 'start',
-          })
-        }
-        copied={copied}
-        onCopy={copyShareLink}
-        clientViewHref={
-          invoice.share_token && invoice.status !== 'draft'
-            ? `/i/${invoice.share_token}`
-            : undefined
-        }
-        whatsappHref={
-          invoice.share_token && invoice.status !== 'draft'
-            ? whatsappHref
-            : undefined
-        }
-        receiptHref={
-          invoice.latest_receipt?.share_token
-            ? `/r/${invoice.latest_receipt.share_token}`
-            : undefined
-        }
-      />
 
       {/* Delivery dialog */}
       <Dialog

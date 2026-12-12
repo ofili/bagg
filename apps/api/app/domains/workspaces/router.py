@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -16,6 +15,7 @@ from app.domains.workspaces.schemas import (
     WorkspaceResponse,
     WorkspaceUpdate,
 )
+from app.domains.workspaces.service import WorkspaceService
 
 router = APIRouter(
     prefix="/workspaces",
@@ -55,7 +55,7 @@ async def list_workspaces(
     auth_data=Depends(get_current_user_and_workspace),
     db: AsyncSession = Depends(get_db),
 ):
-    """List workspaces owned by the authenticated user."""
+    """List workspaces owned by or actively shared with the user."""
 
     if not auth_data:
         raise HTTPException(
@@ -65,14 +65,13 @@ async def list_workspaces(
 
     user, _active_workspace = auth_data
 
-    result = await db.execute(
-        select(Workspace)
-        .where(Workspace.owner_id == user.id)
-        .order_by(Workspace.created_at.asc())
-    )
+    workspaces = await WorkspaceService(db).list_user_workspaces(user)
 
-    return [build_workspace_response(workspace) for workspace in result.scalars().all()]
-
+    return [
+        build_workspace_response(workspace)
+        for workspace in workspaces
+    ]
+    
 
 @router.post(
     "/{workspace_id}/activate",
