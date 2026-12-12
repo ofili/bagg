@@ -66,8 +66,9 @@ bagg/
 ### 1. Start Local Infrastructure
 Launch PostgreSQL, Redis, Mailpit (local SMTP capture), and MinIO (local S3):
 ```bash
-docker compose up -d
+docker compose --profile mocks up -d
 ```
+The `minio-init` service creates the `bagg-uploads` and `bagg-documents` buckets automatically. Without them, PDF generation fails with `NoSuchBucket`.
 
 ### 2. Install Dependencies
 ```bash

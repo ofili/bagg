@@ -60,6 +60,31 @@ services:
     volumes:
       - minio_data:/data
 
+  # Creates the buckets the API and document worker expect. Runs once on
+  # startup, then exits. Without this, PDF generation fails with NoSuchBucket.
+  minio-init:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: bagg-minio-init
+    profiles:
+      - mocks
+    depends_on:
+      - minio
+    environment:
+      MC_CONFIG_DIR: /tmp/.mc
+    entrypoint: >
+      /bin/bash -c "
+      mc alias set local http://minio:9000 minioadmin minioadminpassword;
+      until mc ready local >/dev/null 2>&1; do
+        echo 'Waiting for MinIO...';
+        sleep 1;
+      done;
+      mc mb --ignore-existing local/bagg-uploads;
+      mc mb --ignore-existing local/bagg-documents;
+      mc anonymous set none local/bagg-uploads;
+      mc anonymous set none local/bagg-documents;
+      echo 'MinIO buckets ready';
+      "
+
 volumes:
   postgres_data:
   redis_data:

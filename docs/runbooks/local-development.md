@@ -11,8 +11,11 @@
 ### 1. Start Local Infrastructure
 Start PostgreSQL, Redis, Mailpit (SMTP server), and MinIO (S3 storage):
 ```bash
-docker compose up -d
+docker compose --profile mocks up -d
 ```
+The `minio-init` service creates the `bagg-uploads` and `bagg-documents` buckets automatically. If PDF generation reports `NoSuchBucket`, check that this service ran successfully with `docker compose --profile mocks logs minio-init`.
+
+For the production storage setup, see [object-storage.md](./object-storage.md).
 
 ### 2. Install Dependencies
 ```bash
