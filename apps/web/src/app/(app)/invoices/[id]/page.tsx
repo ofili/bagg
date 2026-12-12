@@ -1383,7 +1383,7 @@ export default function InvoiceDetailPage() {
               ].includes(invoice.status) && (
                 <Button
                   fullWidth
-                  variant="outline"
+                  variant="primary"
                   zone="calm"
                   loading={nudgingWhatsApp}
                   onClick={handleWhatsAppNudge}
