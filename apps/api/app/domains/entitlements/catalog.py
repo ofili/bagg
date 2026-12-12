@@ -1,3 +1,4 @@
+
 """Plan-to-entitlement mappings and capability registry.
 
 This module defines application feature access, not subscription state.
@@ -11,7 +12,7 @@ from typing import Final
 
 FREE_PLAN: Final[str] = "free"
 PAID_PLANS: Final[frozenset[str]] = frozenset({"creator_pro", "professional"})
-PLAN_CATALOG_VERSION: Final[str] = "2026-12-01"
+PLAN_CATALOG_VERSION: Final[str] = "2026-12-12"
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,7 +41,10 @@ ENTITLEMENT_DEFINITIONS: Final[dict[str, EntitlementDefinition]] = {
     "documents.send.monthly_limit": EntitlementDefinition(
         key="documents.send.monthly_limit",
         label="Monthly document sends",
-        description="Maximum issued invoices and quotes sent per calendar month (null = unlimited).",
+        description=(
+            "Maximum issued invoices and quotes sent per calendar month "
+            "(null = unlimited)."
+        ),
         value_type="limit",
         unit="documents/month",
         enforcement="quota",
@@ -57,7 +61,25 @@ ENTITLEMENT_DEFINITIONS: Final[dict[str, EntitlementDefinition]] = {
         description="Allows attaching verified payout instructions to documents.",
         value_type="boolean",
     ),
+    "team.enabled": EntitlementDefinition(
+        key="team.enabled",
+        label="Workspace team",
+        description="Allows inviting additional users into a shared workspace.",
+        value_type="boolean",
+    ),
+    "team.members.limit": EntitlementDefinition(
+        key="team.members.limit",
+        label="Additional team member seats",
+        description=(
+            "Maximum active additional workspace members. "
+            "The workspace owner is not counted."
+        ),
+        value_type="limit",
+        unit="members",
+        enforcement="quota",
+    ),
 }
+
 
 PLAN_ENTITLEMENTS: Final[dict[str, dict[str, bool | int | None]]] = {
     "free": {
@@ -66,6 +88,8 @@ PLAN_ENTITLEMENTS: Final[dict[str, dict[str, bool | int | None]]] = {
         "documents.send.monthly_limit": 3,
         "invoices.recurring.enabled": False,
         "payments.profiles.enabled": True,
+        "team.enabled": False,
+        "team.members.limit": 0,
     },
     "creator_pro": {
         "documents.invoice.create": True,
@@ -73,6 +97,8 @@ PLAN_ENTITLEMENTS: Final[dict[str, dict[str, bool | int | None]]] = {
         "documents.send.monthly_limit": None,
         "invoices.recurring.enabled": True,
         "payments.profiles.enabled": True,
+        "team.enabled": False,
+        "team.members.limit": 0,
     },
     "professional": {
         "documents.invoice.create": True,
@@ -80,13 +106,18 @@ PLAN_ENTITLEMENTS: Final[dict[str, dict[str, bool | int | None]]] = {
         "documents.send.monthly_limit": None,
         "invoices.recurring.enabled": True,
         "payments.profiles.enabled": True,
+        "team.enabled": True,
+        "team.members.limit": 3,
     },
 }
+
 
 PLAN_METADATA: Final[dict[str, dict[str, str]]] = {
     "free": {
         "name": "Free",
-        "description": "Core invoicing, quotes, and payment profiles with a monthly send cap.",
+        "description": (
+            "Core invoicing, quotes, and payment profiles with a monthly send cap."
+        ),
     },
     "creator_pro": {
         "name": "Creator Pro",
@@ -94,9 +125,13 @@ PLAN_METADATA: Final[dict[str, dict[str, str]]] = {
     },
     "professional": {
         "name": "Professional",
-        "description": "Full commercial suite with unlimited sends and recurring schedules.",
+        "description": (
+            "Full commercial suite with unlimited sends, recurring schedules, "
+            "and three additional team member seats."
+        ),
     },
 }
+
 
 ENTITLEMENT_KEYS: Final[frozenset[str]] = frozenset(
     key for entitlements in PLAN_ENTITLEMENTS.values() for key in entitlements

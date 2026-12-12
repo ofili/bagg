@@ -1,3 +1,4 @@
+
 """Import every SQLAlchemy model so the mapper registry is complete.
 
 SQLAlchemy resolves string-based relationship targets through the class
@@ -34,6 +35,7 @@ import app.domains.reminders.models
 import app.domains.security.models
 import app.domains.sharing.models
 import app.domains.sharing.secret_models
+import app.domains.team.models  # noqa: F401
 import app.domains.workspaces.models
 import app.integrations.email_models
 import app.jobs.heartbeat_models  # noqa: F401
