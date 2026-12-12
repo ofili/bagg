@@ -629,7 +629,7 @@ describe('Recurring invoice detail', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Create draft' }));
 
       expect(await screen.findByText('This schedule changed while you were looking at it.')).toBeTruthy();
-      expect(screen.queryByRole('dialog')).toBeNull();
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     });
 
     it('is not offered while paused', async () => {
