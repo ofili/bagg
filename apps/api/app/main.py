@@ -49,6 +49,7 @@ from app.domains.security.email_change_router import (
 )
 from app.domains.security.router import router as security_router
 from app.domains.sharing.router import router as sharing_router
+from app.domains.team.router import router as team_router
 from app.domains.users.router import router as users_router
 from app.domains.webhooks.invoice_payments import (
     router as invoice_payment_webhooks_router,
@@ -135,6 +136,8 @@ app.include_router(email_change_router)
 app.include_router(users_router)
 
 app.include_router(recurring_invoices_router)
+
+app.include_router(team_router)
 
 app.include_router(activation_router)
 app.include_router(analytics_router)

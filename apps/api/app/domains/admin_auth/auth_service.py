@@ -37,6 +37,26 @@ from app.domains.admin_auth.security_settings import (
 )
 from app.domains.admin_auth.service import AdminAuthError, AdminUserService
 
+# Fixed dummy scrypt hash used to perform equivalent password-hashing work
+# when an identity is unknown, inactive, or has no usable credential.
+# It is not associated with any staff account and cannot authenticate anyone.
+_DUMMY_PASSWORD_HASH = (
+    "scrypt$32768$8$1$"
+    "YmFnZ2MwbnRyb2xwbGFuZQ==$"
+    "beQ9SmtQKWNvdfZm92gQlXiq1-JOQL5EkocGTiaLTG6hLioe6Os3GNGK-cx-rPfm8dnvuFfB8jmHt5FjYD5eRQ=="
+)
+
+
+def _verify_login_password(
+    password: str,
+    encoded_hash: str | None = None,
+) -> bool:
+    """Always perform the configured scrypt verification work."""
+    return verify_password(
+        password,
+        encoded_hash or _DUMMY_PASSWORD_HASH,
+    )
+
 
 class AdminAuthenticationService:
     INVITATION_HOURS = 24
@@ -232,12 +252,17 @@ class AdminAuthenticationService:
         user_agent: str | None = None,
     ) -> str:
         clean_email = AdminUserService.normalize_control_plane_email(email)
+    
         result = await self.db.execute(
-            select(AdminUser).where(AdminUser.email == clean_email).with_for_update()
+            select(AdminUser)
+            .where(AdminUser.email == clean_email)
+            .with_for_update()
         )
         admin = result.scalar_one_or_none()
-        # Same external response for unknown, disabled, suspended and incorrect credentials.
+    
         if admin is None:
+            _verify_login_password(password)
+    
             await self._record_login_failure(
                 target_id=clean_email[:160],
                 target_type="staff_identity",
@@ -246,8 +271,10 @@ class AdminAuthenticationService:
                 user_agent=user_agent,
             )
             raise AdminAuthError("Email or password is incorrect.", 401)
-
+    
         if admin.status != AdminUserStatus.ACTIVE:
+            _verify_login_password(password)
+    
             await self._record_login_failure(
                 target_id=admin.id,
                 reason="inactive_identity",
@@ -255,13 +282,19 @@ class AdminAuthenticationService:
                 user_agent=user_agent,
             )
             raise AdminAuthError("Email or password is incorrect.", 401)
-
+    
         credential_result = await self.db.execute(
-            select(AdminCredential).where(AdminCredential.admin_user_id == admin.id).with_for_update()
+            select(AdminCredential)
+            .where(AdminCredential.admin_user_id == admin.id)
+            .with_for_update()
         )
         credential = credential_result.scalar_one_or_none()
+    
         now = datetime.now(UTC)
-        if credential is None or (credential.locked_until and credential.locked_until > now):
+    
+        if credential is None:
+            _verify_login_password(password)
+    
             await self._record_login_failure(
                 target_id=admin.id,
                 reason="locked_or_missing_credential",
@@ -269,16 +302,32 @@ class AdminAuthenticationService:
                 user_agent=user_agent,
             )
             raise AdminAuthError("Email or password is incorrect.", 401)
-
+    
+        if credential.locked_until and credential.locked_until > now:
+            _verify_login_password(password, credential.password_hash)
+    
+            await self._record_login_failure(
+                target_id=admin.id,
+                reason="locked_or_missing_credential",
+                ip_address=ip_address,
+                user_agent=user_agent,
+            )
+            raise AdminAuthError("Email or password is incorrect.", 401)
+    
         security_settings = await get_effective_security_settings(self.db)
-
-        if not verify_password(password, credential.password_hash):
+    
+        if not _verify_login_password(password, credential.password_hash):
             credential.failed_attempts += 1
-            if credential.failed_attempts >= security_settings["max_password_failures"]:
+    
+            if (
+                credential.failed_attempts
+                >= security_settings["max_password_failures"]
+            ):
                 credential.locked_until = now + timedelta(
                     minutes=security_settings["password_lock_minutes"]
                 )
                 credential.failed_attempts = 0
+    
             await self._record_login_failure(
                 target_id=admin.id,
                 reason="invalid_password",
@@ -286,10 +335,12 @@ class AdminAuthenticationService:
                 user_agent=user_agent,
             )
             raise AdminAuthError("Email or password is incorrect.", 401)
-
+    
         credential.failed_attempts = 0
         credential.locked_until = None
+    
         challenge_token = new_token()
+    
         self.db.add(
             AdminAuthChallenge(
                 admin_user_id=admin.id,
@@ -298,14 +349,20 @@ class AdminAuthenticationService:
                 expires_at=now + timedelta(minutes=self.LOGIN_MFA_MINUTES),
             )
         )
+    
         await record_admin_auth_event(
             self.db,
             action="admin.auth.mfa_challenge_issued",
             target_id=admin.id,
             actor_type="system",
-            metadata={"ip_address": ip_address, "user_agent": user_agent},
+            metadata={
+                "ip_address": ip_address,
+                "user_agent": user_agent,
+            },
         )
+    
         await self.db.commit()
+    
         return challenge_token
 
     async def complete_login(
