@@ -9,7 +9,7 @@ import { Loader2, MailCheck, ShieldCheck } from 'lucide-react';
 
 const API_BASE = '/api';
 
-type AuthState = 'checking' | 'signed_out' | 'signed_in';
+type AuthState = 'checking' | 'signed_out' | 'signed_in' | 'error';
 
 type ApiError = {
   detail?: string;
@@ -46,15 +46,32 @@ function InvitationContent() {
       return;
     }
 
+    setAuthState('checking');
+    setError(null);
+
     try {
       const response = await fetch(`${API_BASE}/auth/me`, {
         credentials: 'include',
         cache: 'no-store',
       });
 
-      setAuthState(response.ok ? 'signed_in' : 'signed_out');
-    } catch {
-      setAuthState('signed_out');
+      if (response.status === 401) {
+        setAuthState('signed_out');
+        return;
+      }
+
+      if (!response.ok) {
+        throw new Error(await readError(response));
+      }
+
+      setAuthState('signed_in');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'We could not verify your sign-in status. Please try again.',
+      );
+      setAuthState('error');
     }
   }, [token]);
 
@@ -63,7 +80,7 @@ function InvitationContent() {
   }, [checkSession]);
 
   async function acceptInvitation() {
-    if (!token || loading) return;
+    if (!token || loading || success) return;
 
     setLoading(true);
     setError(null);
@@ -122,6 +139,22 @@ function InvitationContent() {
           ) : authState === 'checking' ? (
             <div className="flex min-h-32 items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-text-muted" aria-label="Checking sign-in" />
+            </div>
+          ) : authState === 'error' ? (
+            <div className="mt-6 space-y-4">
+              <div role="alert" className="border-brut-thin border-ink bg-peach p-4 text-body text-ink">
+                <p className="font-extrabold">Could not verify your sign-in</p>
+                <p className="mt-1">
+                  {error || 'We could not verify your session. Please try again.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void checkSession()}
+                className="flex min-h-12 w-full items-center justify-center border-brut-thin border-ink bg-mango px-4 text-body font-extrabold text-ink shadow-brut-sm"
+              >
+                Try again
+              </button>
             </div>
           ) : authState === 'signed_out' ? (
             <div className="mt-6 space-y-4">

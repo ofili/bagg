@@ -236,3 +236,17 @@ describe('AuthFlow: asking for a new code', () => {
     expect(resend()).toBeDisabled(); // and the clock starts again
   });
 });
+
+it('returns a verified user to invitation acceptance with the original token', async () => {
+  navState.search = 'invite=secret%2Finvitation%2Btoken';
+
+  await toCodeStep('login', [verifyOk(true)]);
+
+  enterCode('123456');
+
+  await waitFor(() => {
+    expect(router.replace).toHaveBeenCalledWith(
+      '/invite/accept?token=secret%2Finvitation%2Btoken',
+    );
+  });
+});
