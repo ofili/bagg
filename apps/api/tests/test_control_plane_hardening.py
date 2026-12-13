@@ -550,3 +550,71 @@ async def test_audit_filter_accepts_maximum_date(db_session):
 
     assert response.status_code == 200, response.text
 
+
+
+@pytest.mark.asyncio
+async def test_security_incident_read_permission_does_not_grant_write_access(
+    db_session,
+):
+    staff_email = f"security-reader-{uuid.uuid4().hex[:12]}@example.com"
+
+    async with client() as http:
+        staff = await authenticate_staff(
+            http,
+            staff_email,
+            role_key=None,
+            db=db_session,
+        )
+
+        role = AdminRole(
+            key=f"security_reader_{uuid.uuid4().hex[:8]}",
+            name="Security Incident Reader",
+            description="Read-only security incident access.",
+            is_system=False,
+            is_active=True,
+        )
+        db_session.add(role)
+        await db_session.flush()
+
+        db_session.add(
+            AdminRolePermission(
+                role_id=role.id,
+                permission_key="security.incidents.read",
+            )
+        )
+        db_session.add(
+            AdminRoleAssignment(
+                admin_user_id=staff.id,
+                role_id=role.id,
+                scope_type="platform",
+                scope_id=None,
+                assigned_by_admin_id=staff.id,
+                reason="Read-only security incident access test.",
+                expires_at=datetime.now(UTC) + timedelta(days=2),
+            )
+        )
+        await db_session.commit()
+
+        overview = await http.get("/control/v1/security/overview")
+        assert overview.status_code == 200, overview.text
+
+        create_response = await http.post(
+            "/control/v1/security/incidents",
+            json={
+                "title": "Unauthorized incident creation",
+                "summary": "This request must be rejected.",
+                "severity": "medium",
+                "target_type": "system",
+                "target_id": "platform",
+            },
+        )
+        assert create_response.status_code == 403, create_response.text
+
+        triage_response = await http.post(
+            "/control/v1/security/incidents/sinc_test/triage",
+            json={
+                "status": "investigating",
+                "resolution_notes": "This request must be rejected.",
+            },
+        )
+        assert triage_response.status_code == 403, triage_response.text
