@@ -127,9 +127,16 @@ describe('Recurring invoice detail', () => {
     const rows = screen.getAllByRole('link').filter((l) => /INV-00\d/.test(l.textContent ?? ''));
     expect(rows.map((r) => /INV-00\d/.exec(r.textContent ?? '')?.[0])).toEqual(['INV-003', 'INV-002', 'INV-001']);
 
-    expect(screen.getByLabelText('Invoiced so far').textContent).toMatch(/450,000/);
-    expect(screen.getByLabelText('Paid').textContent).toMatch(/300,000/);
-    expect(screen.getByLabelText('Not yet paid').textContent).toMatch(/150,000/);
+    const summary = screen.getByRole('group', { name: 'Money so far' });
+    expect(within(summary).getByText('Invoiced so far')).toBeTruthy();
+    expect(within(summary).getByText(/450,000/)).toBeTruthy();
+    expect(within(summary).getByText(/300,000/)).toBeTruthy();
+    expect(within(summary).getByText(/150,000/)).toBeTruthy();
+    expect(
+      within(summary).getByRole('progressbar', {
+        name: 'Share of the invoiced amount that is paid',
+      }),
+    ).toHaveAttribute('aria-valuenow', '66');
   });
 
   it('asks for a full page of invoices and hides the money summary when the list is only part of the history', async () => {
@@ -142,7 +149,7 @@ describe('Recurring invoice detail', () => {
 
     expect(fetchMock.calls.some((c) => c.url === '/api/recurring-invoices/rec-1/invoices?limit=100')).toBe(true);
     expect(screen.getByText('Latest 3 of 140')).toBeTruthy();
-    expect(screen.queryByLabelText('Invoiced so far')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Money so far' })).toBeNull();
   });
 
   it('switches how invoices are created and rolls back when the save fails', async () => {
@@ -411,10 +418,11 @@ describe('Recurring invoice detail', () => {
       expect(await screen.findByText('The 1 Dec 2026 invoice has not been created')).toBeTruthy();
       expect(screen.getByText(/Bagg should have created it on 28 Nov 2026, 10 days ago/)).toBeTruthy();
 
-      // The header action and the banner action open the same confirmation.
+      // The header action (desktop and mobile) and the banner action open the
+      // same confirmation.
       const buttons = screen.getAllByRole('button', { name: 'Create next invoice now' });
-      expect(buttons).toHaveLength(2);
-      fireEvent.click(buttons[1]);
+      expect(buttons).toHaveLength(3);
+      fireEvent.click(buttons[2]);
       expect(await screen.findByText('Create the next invoice now?')).toBeTruthy();
     });
 

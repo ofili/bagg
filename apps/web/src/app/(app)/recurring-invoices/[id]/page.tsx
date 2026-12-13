@@ -14,7 +14,6 @@ import {
   ErrorState,
   NumberField,
   RadioGroup,
-  StatCard,
   Timeline,
   useToast,
 } from '@/components/ui';
@@ -504,6 +503,10 @@ export default function RecurringScheduleDetailPage({
   const frequencyText = describeFrequency(schedule.frequency, schedule.interval);
   const { subtotalMinor, taxMinor, whtMinor, netPayableMinor } = scheduleTotals(schedule);
   const money = summarizeOccurrences(occurrences);
+  // Floor the displayed percentage so a schedule with a small balance never reads as fully paid.
+  const paidShare = money.invoicedMinor > 0 ? money.paidMinor / money.invoicedMinor : 0;
+  const fullyPaid = money.invoicedMinor > 0 && money.unpaidMinor === 0;
+  const paidPercent = fullyPaid ? 100 : Math.floor(paidShare * 100);
   // The API pages its results. Totals from a partial list would be wrong, so they are only shown
   // when every invoice has been loaded.
   const hasEveryInvoice = occurrences.length >= occurrenceTotal;
@@ -850,23 +853,82 @@ export default function RecurringScheduleDetailPage({
           )}
 
           {occurrences.length > 0 && hasEveryInvoice && (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <StatCard
-                zone="calm"
-                label="Invoiced so far"
-                value={<Money amountMinor={money.invoicedMinor} currency={schedule.currency} />}
-              />
-              <StatCard
-                zone="calm"
-                label="Paid"
-                value={<Money amountMinor={money.paidMinor} currency={schedule.currency} />}
-              />
-              <StatCard
-                zone="calm"
-                label="Not yet paid"
-                value={<Money amountMinor={money.unpaidMinor} currency={schedule.currency} />}
-              />
-            </div>
+            <Card
+              zone="calm"
+              role="group"
+              aria-label="Money so far"
+              className="space-y-4 p-5 sm:p-6"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                <h2 className="text-heading font-black text-ink">Money so far</h2>
+                {fullyPaid && (
+                  <span className="border-brut-thin border-ink bg-leaf px-2 py-0.5 text-caption font-extrabold text-on-leaf">
+                    Paid in full
+                  </span>
+                )}
+              </div>
+
+              <div className="min-w-0">
+                <p className="text-caption font-semibold text-text-muted">Invoiced so far</p>
+                <Money
+                  amountMinor={money.invoicedMinor}
+                  currency={schedule.currency}
+                  className="mt-1 block text-amount-m font-black sm:text-amount-l"
+                />
+              </div>
+
+              {money.invoicedMinor > 0 && (
+                <div className="space-y-2">
+                  <div
+                    role="progressbar"
+                    aria-label="Share of the invoiced amount that is paid"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={paidPercent}
+                    aria-valuetext={`${paidPercent}% paid`}
+                    className="flex h-3 overflow-hidden border-brut-thin border-ink bg-surface-sunken"
+                  >
+                    <span
+                      className="h-full bg-leaf"
+                      style={{ width: `${paidShare * 100}%` }}
+                    />
+                    <span className="h-full flex-1 bg-sun" />
+                  </div>
+
+                  <p className="text-caption text-text-muted">
+                    {fullyPaid
+                      ? 'Every invoice in this schedule is paid.'
+                      : money.paidMinor > 0
+                        ? `${paidPercent}% of the invoiced amount is paid.`
+                        : 'Nothing has been paid yet.'}
+                  </p>
+                </div>
+              )}
+
+              <dl className="border-t border-line-subtle pt-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pb-3">
+                  <dt className="text-body font-semibold text-text">Paid</dt>
+                  <dd className="ml-auto min-w-0 text-right">
+                    <Money
+                      amountMinor={money.paidMinor}
+                      currency={schedule.currency}
+                      variant="paid"
+                      className="text-amount-s"
+                    />
+                  </dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-line-subtle pt-3">
+                  <dt className="text-body font-semibold text-text">Not yet paid</dt>
+                  <dd className="ml-auto min-w-0 text-right">
+                    <Money
+                      amountMinor={money.unpaidMinor}
+                      currency={schedule.currency}
+                      className="text-amount-s"
+                    />
+                  </dd>
+                </div>
+              </dl>
+            </Card>
           )}
 
           <Card zone="calm" className="space-y-4 p-5 sm:p-6">
