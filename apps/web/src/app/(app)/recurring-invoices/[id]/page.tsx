@@ -566,6 +566,7 @@ export default function RecurringScheduleDetailPage({
       : isActive && upcoming.length > 0
         ? {
             label: 'Create next invoice now',
+            phoneLabel: 'Create now',
             icon: <FilePlus aria-hidden className="h-4 w-4" />,
             onClick: () => setDialog('create-next'),
           }

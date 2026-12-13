@@ -12,6 +12,11 @@ import { cn } from '@/lib/cn';
 /** One action in the detail header or its overflow menu. */
 export interface DetailHeaderAction {
   label: string;
+  /**
+   * Shorter label for the phone action bar, where space is tight. Defaults to
+   * `label`; the desktop action always uses the full one.
+   */
+  phoneLabel?: string;
   icon?: ReactNode;
   href?: string;
   external?: boolean;
@@ -54,17 +59,18 @@ export interface DetailHeaderProps {
 const menuRowClass =
   'flex min-h-10 w-full items-center gap-2 px-3 text-left text-body font-medium transition-colors hover:bg-surface-tint disabled:cursor-not-allowed disabled:opacity-50';
 
-function actionContent(action: DetailHeaderAction) {
+function actionContent(action: DetailHeaderAction, label = action.label) {
   return (
     <>
       {action.icon}
-      <span className="truncate">{action.label}</span>
+      <span className="truncate">{label}</span>
     </>
   );
 }
 
 function ActionControl({
   action,
+  label,
   variant,
   zone,
   size,
@@ -72,6 +78,7 @@ function ActionControl({
   className,
 }: {
   action: DetailHeaderAction;
+  label?: string;
   variant: 'primary' | 'outline';
   zone: 'calm' | 'expressive';
   size?: 'md' | 'lg';
@@ -84,7 +91,7 @@ function ActionControl({
   );
 
   if (action.href) {
-    const content = actionContent(action);
+    const content = actionContent(action, label);
 
     if (action.external) {
       return (
@@ -117,7 +124,7 @@ function ActionControl({
       onClick={action.onClick}
       className={className}
     >
-      {actionContent(action)}
+      {actionContent(action, label)}
     </Button>
   );
 }
@@ -229,6 +236,7 @@ export function DetailHeader({
   className,
 }: DetailHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuMounted, setMenuMounted] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -269,7 +277,7 @@ export function DetailHeader({
 
   return (
     <div className={cn('space-y-3', className)}>
-      <BackLink href={backHref} label={backLabel} />
+      <BackLink href={backHref} label={backLabel} className="print:hidden" />
 
       <header className="flex flex-col gap-4 border-b border-line-subtle pb-5 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-1.5">
@@ -293,7 +301,7 @@ export function DetailHeader({
         </div>
 
         {(primaryAction || secondaryAction || hasMenu) && (
-          <div className="hidden shrink-0 items-center gap-2 self-start sm:flex">
+          <div className="hidden shrink-0 items-center gap-2 self-start sm:flex print:hidden">
             {primaryAction && (
               <ActionControl
                 action={primaryAction}
@@ -317,15 +325,21 @@ export function DetailHeader({
                   type="button"
                   aria-label={`More ${menuLabel} actions`}
                   aria-expanded={menuOpen}
-                  onClick={() => setMenuOpen((open) => !open)}
+                  onClick={() => {
+                    // Mount the content on first open, then keep it mounted so
+                    // controls such as the PDF status are not rebuilt each time.
+                    setMenuMounted(true);
+                    setMenuOpen((open) => !open);
+                  }}
                   className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-btn border-brut-thin border-ink bg-surface px-3 text-text transition-colors hover:bg-surface-tint focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
                 >
                   <MoreHorizontal aria-hidden className="h-6 w-6" />
                 </button>
 
-                {menuOpen && (
+                {menuMounted && (
                   <div
                     ref={menuRef}
+                    hidden={!menuOpen}
                     className="absolute right-0 z-30 mt-2 w-64 border-brut border-ink bg-surface p-2 shadow-brut"
                   >
                     <MenuBody
@@ -359,6 +373,7 @@ export function DetailHeader({
               {secondaryAction && (
                 <ActionControl
                   action={secondaryAction}
+                  label={secondaryAction.phoneLabel}
                   variant="outline"
                   zone="calm"
                   size="lg"
@@ -368,6 +383,7 @@ export function DetailHeader({
               {primaryAction && (
                 <ActionControl
                   action={primaryAction}
+                  label={primaryAction.phoneLabel}
                   variant="primary"
                   zone="expressive"
                   size="lg"

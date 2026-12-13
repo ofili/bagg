@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DetailHeader } from '@/components/ui/DetailHeader';
@@ -102,5 +103,65 @@ describe('DetailHeader', () => {
     expect(
       screen.queryAllByRole('button', { name: 'More invoice actions' }),
     ).toHaveLength(0);
+  });
+
+  it('hides the back link and desktop actions when printing', () => {
+    renderHeader();
+
+    expect(
+      screen.getByRole('link', { name: 'Back to Invoices' }).className,
+    ).toContain('print:hidden');
+
+    const desktopAction = screen.getAllByRole('button', {
+      name: 'Send invoice',
+    })[0];
+    expect(desktopAction.parentElement?.className).toContain('print:hidden');
+  });
+
+  it('uses the shorter phone label in the phone action bar', () => {
+    renderHeader({
+      primaryAction: {
+        label: 'Create next invoice now',
+        phoneLabel: 'Create now',
+        onClick: vi.fn(),
+      },
+    });
+
+    expect(
+      screen.getByRole('button', { name: 'Create next invoice now' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Create now' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps menu content mounted after it first opens', () => {
+    let mounts = 0;
+
+    function Probe() {
+      useEffect(() => {
+        mounts += 1;
+      }, []);
+
+      return <p>PDF status</p>;
+    }
+
+    renderHeader({
+      menuGroups: [{ label: 'Document', content: <Probe /> }],
+    });
+
+    expect(mounts).toBe(0);
+
+    openMenu();
+    expect(mounts).toBe(1);
+    expect(screen.getByText('PDF status').closest('[hidden]')).toBeNull();
+
+    // Closing hides it without unmounting, so reopening reuses its state.
+    openMenu();
+    expect(screen.getByText('PDF status').closest('[hidden]')).not.toBeNull();
+
+    openMenu();
+    expect(mounts).toBe(1);
+    expect(screen.getByText('PDF status').closest('[hidden]')).toBeNull();
   });
 });

@@ -418,9 +418,11 @@ describe('Recurring invoice detail', () => {
       expect(await screen.findByText('The 1 Dec 2026 invoice has not been created')).toBeTruthy();
       expect(screen.getByText(/Bagg should have created it on 28 Nov 2026, 10 days ago/)).toBeTruthy();
 
-      // The header action (desktop and mobile) and the banner action open the
-      // same confirmation.
-      const buttons = screen.getAllByRole('button', { name: 'Create next invoice now' });
+      // The header action (desktop and short phone labels) and the banner
+      // action open the same confirmation.
+      const buttons = screen.getAllByRole('button', {
+        name: /Create( next invoice)? now/,
+      });
       expect(buttons).toHaveLength(3);
       fireEvent.click(buttons[2]);
       expect(await screen.findByText('Create the next invoice now?')).toBeTruthy();
