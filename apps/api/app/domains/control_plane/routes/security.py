@@ -18,6 +18,7 @@ from app.domains.control_plane.context import ControlRequestContext
 from app.domains.control_plane.routes.permission_dependencies import (
     security_accounts_suspend,
     security_incidents_assign,
+    security_incidents_read,
     security_sessions_revoke,
 )
 from app.domains.control_plane.security_models import SecurityIncident
@@ -77,7 +78,7 @@ async def get_security_control_plane_overview(
     response: Response,
     limit: int = Query(default=25, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
-    context: ControlRequestContext = Depends(security_incidents_assign),
+    context: ControlRequestContext = Depends(security_incidents_read),
 ):
     response.headers["Cache-Control"] = "no-store"
     now = datetime.now(UTC)

@@ -1,4 +1,3 @@
-
 """Reusable, module-level Control Plane permission dependencies.
 
 Keep permission factory calls out of endpoint parameter defaults.
@@ -31,6 +30,9 @@ billing_subscriptions_read = require_permission(
     "billing.subscriptions.read",
 )
 
+security_incidents_read = require_permission(
+    "security.incidents.read",
+)
 security_incidents_assign = require_permission(
     "security.incidents.assign",
 )

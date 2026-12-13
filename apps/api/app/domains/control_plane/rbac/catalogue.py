@@ -25,6 +25,7 @@ ROLE_CATALOGUE: dict[str, dict] = {
             "attachments.quarantine",
             "communications.retry",
             "automation.jobs.retry",
+            "security.incidents.read",
             "security.incidents.assign",
             "security.sessions.revoke",
             "security.accounts.suspend",
@@ -70,8 +71,9 @@ ROLE_CATALOGUE: dict[str, dict] = {
     },
     "security": {
         "name": "Security Operations",
-        "description": "Security incident, account, session and platform audit access.",
+        "description": "Security incident visibility, account, session and platform audit access.",
         "permissions": (
+            "security.incidents.read",
             "security.incidents.assign",
             "security.sessions.revoke",
             "security.accounts.suspend",
