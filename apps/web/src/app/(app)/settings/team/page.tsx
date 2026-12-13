@@ -4,8 +4,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -213,7 +211,8 @@ export default function TeamSettingsPage() {
     }
   }
 
-  async function handleInvite(event: React.FormEvent<HTMLFormElement>) {
+  
+  async function handleInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const email = inviteEmail.trim().toLowerCase();

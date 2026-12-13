@@ -211,7 +211,6 @@ export function WorkspaceSwitcher({
                   Professional includes team access for up to three additional members.
                   Studio will add support for multiple workspaces.
                 </p>
-
               </div>
             )}
           </div>
