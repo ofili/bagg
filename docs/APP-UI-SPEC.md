@@ -212,6 +212,8 @@ Rules:
 
 Financial values should use tabular numerals wherever possible so that columns and changing amounts remain easy to compare.
 
+Related amounts that grow over time, such as billed, paid and outstanding, belong in one summary card. Give the total its own full-width row and stack the components beneath it. Do not split them into parallel tiles that cap how wide a figure can grow.
+
 ---
 
 ## 5. Layout and spacing
@@ -448,6 +450,9 @@ Rules:
 - Avoid presenting unavailable actions as disabled controls without explaining why.
 - Preserve the distinction between issuing/finalising a document and sending it to a client.
 - Keep payment state, claims and confirmed transactions distinct.
+- Use one action pattern across invoice, quote, receipt and recurring-invoice details: one primary action, at most one secondary action, and a More actions menu for everything else.
+- The desktop popover and the mobile sheet must expose the same menu groups and labels.
+- Back navigation belongs above the page header, never inside the action cluster.
 
 ### 7.3 Create/edit form
 

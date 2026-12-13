@@ -302,6 +302,7 @@ The existing Tailwind configuration includes the amount scale.
 - Body lines should generally remain below 70 characters on wide screens.
 - Use tabular numerals for financial tables.
 - Amounts align to the right in financial lists and tables.
+- Stack related totals (billed, paid, outstanding) in one summary card instead of parallel narrow tiles, so accumulating figures always have the full card width.
 - Do not use colour or italics to accent isolated words in headings.
 
 5.4 Currency glyph verification
@@ -765,9 +766,12 @@ AccountMenu| User and account actions
 Breadcrumbs| Hierarchical navigation
 BackLink| Return to parent context
 PageHeader| Page title and actions
+DetailHeader| Document detail identity, one primary action and overflow actions
 CommandMenu| Global command or search entry point, if implemented
 
 Navigation must reflect actual available product capabilities. Do not expose placeholder destinations as though they are functional.
+
+Detail pages use one action pattern at every breakpoint: one primary action, at most one secondary action, and a More actions menu for everything else. The same menu groups power the desktop popover and the mobile sheet. Back navigation sits above the header, never inside the action cluster.
 
 10.3 Buttons and actions
 
