@@ -71,6 +71,12 @@ function renderPage(client?: QueryClient) {
   );
 }
 
+async function openQuoteActions() {
+  fireEvent.click(
+    (await screen.findAllByRole('button', { name: /More quote actions/ }))[0],
+  );
+}
+
 const bodyOf = (fetchMock: ReturnType<typeof mockFetch>, method: string, url: string) =>
   JSON.parse(String(fetchMock.calls.find((c) => c.method === method && c.url === url)?.init?.body));
 
@@ -114,8 +120,9 @@ describe('Quote detail: the actions follow the quote state', () => {
     mockFetch(routes());
     renderPage();
 
-    expect(await screen.findAllByRole('button', { name: /Edit draft/ })).not.toHaveLength(0);
+    await openQuoteActions();
     expect(screen.getAllByRole('button', { name: /Approve & issue/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /Edit draft/ }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /Convert to invoice/ })).not.toBeInTheDocument();
   });
 
@@ -124,6 +131,7 @@ describe('Quote detail: the actions follow the quote state', () => {
     renderPage();
 
     expect(await screen.findAllByRole('button', { name: /Copy share link/ })).not.toHaveLength(0);
+    await openQuoteActions();
     expect(screen.getAllByRole('button', { name: /Create revision/ }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /Edit draft/ })).not.toBeInTheDocument();
   });
@@ -240,7 +248,8 @@ describe('Quote detail: converting to an invoice', () => {
 
 describe('Quote detail: editing a draft', () => {
   async function startEditing() {
-    fireEvent.click((await screen.findAllByRole('button', { name: /Edit draft/ }))[0]);
+    await openQuoteActions();
+    fireEvent.click(screen.getAllByRole('button', { name: /Edit draft/ })[0]);
     return screen.findByLabelText(/^Tax rate/);
   }
 
@@ -310,7 +319,8 @@ describe('Quote detail: editing a draft', () => {
 
     fireEvent.change(tax, { target: { value: '99' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
-    fireEvent.click((await screen.findAllByRole('button', { name: /Edit draft/ }))[0]);
+    await openQuoteActions();
+    fireEvent.click(screen.getAllByRole('button', { name: /Edit draft/ })[0]);
 
     expect(await screen.findByLabelText(/^Tax rate/)).toHaveValue(7.5);
   });
@@ -334,7 +344,8 @@ describe('Quote detail: revising an issued quote', () => {
     );
     renderPage();
 
-    fireEvent.click((await screen.findAllByRole('button', { name: /Create revision/ }))[0]);
+    await openQuoteActions();
+    fireEvent.click(screen.getAllByRole('button', { name: /Create revision/ })[0]);
     fireEvent.change(await screen.findByLabelText(/^Reason for revision/), { target: { value: '  Scope grew  ' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save revision draft' })[0]);
 
@@ -359,7 +370,8 @@ describe('Quote detail: a refresh in the background never costs someone their ed
     );
     renderPage(client);
 
-    fireEvent.click((await screen.findAllByRole('button', { name: /Edit draft/ }))[0]);
+    await openQuoteActions();
+    fireEvent.click(screen.getAllByRole('button', { name: /Edit draft/ })[0]);
     fireEvent.change(await screen.findByLabelText(/^Tax rate/), { target: { value: '12' } });
     fireEvent.change(screen.getByLabelText(/^Note for your client/), { target: { value: 'Typed but not saved' } });
 
@@ -377,7 +389,8 @@ describe('Quote detail: a refresh in the background never costs someone their ed
     mockFetch(routes(QUOTE, [{ match: 'PATCH /api/quotes/q-1', respond: () => QUOTE }]));
     renderPage();
 
-    fireEvent.click((await screen.findAllByRole('button', { name: /Edit draft/ }))[0]);
+    await openQuoteActions();
+    fireEvent.click(screen.getAllByRole('button', { name: /Edit draft/ })[0]);
     await screen.findByLabelText(/^Tax rate/);
     fireEvent.click(screen.getAllByRole('button', { name: 'Save draft' })[0]);
 
