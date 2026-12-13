@@ -2,7 +2,7 @@ import uuid
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.database import AsyncSessionLocal
 from app.domains.admin_auth.models import AdminUser
@@ -66,6 +66,7 @@ async def _denial_events(db_session):
     return list(result.scalars().all())
 
 
+
 @pytest.mark.asyncio
 async def test_role_assignment_escalation_is_audited_and_rolled_back(
     db_session,
@@ -86,11 +87,18 @@ async def test_role_assignment_escalation_is_audited_and_rolled_back(
             actor_email,
             role_key="support",
         )
-        target = await authenticate_staff(
-            client,
-            target_email,
-            role_key=None,
-        )
+
+        # Create the target using a separate client so its staff cookie
+        # cannot overwrite the actor's authenticated session.
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as target_client:
+            target = await authenticate_staff(
+                target_client,
+                target_email,
+                role_key=None,
+            )
 
         await _grant_test_permissions(
             db_session,
