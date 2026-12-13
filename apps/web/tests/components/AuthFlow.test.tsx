@@ -194,6 +194,20 @@ describe('AuthFlow: entering the code', () => {
 
     expect(await screen.findByText("That code didn't work. Check it and try again.")).toBeInTheDocument();
   });
+
+  it('returns a verified user to invitation acceptance with the original token', async () => {
+    navState.search = 'invite=secret%2Finvitation%2Btoken';
+
+    await toCodeStep('login', [verifyOk(true)]);
+
+    enterCode('123456');
+
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenCalledWith(
+        '/invite/accept?token=secret%2Finvitation%2Btoken',
+      );
+    });
+  });
 });
 
 describe('AuthFlow: asking for a new code', () => {
@@ -234,19 +248,5 @@ describe('AuthFlow: asking for a new code', () => {
 
     expect(fetchMock.calls.filter((call) => call.url === '/api/auth/magic-link')).toHaveLength(2);
     expect(resend()).toBeDisabled(); // and the clock starts again
-  });
-});
-
-it('returns a verified user to invitation acceptance with the original token', async () => {
-  navState.search = 'invite=secret%2Finvitation%2Btoken';
-
-  await toCodeStep('login', [verifyOk(true)]);
-
-  enterCode('123456');
-
-  await waitFor(() => {
-    expect(router.replace).toHaveBeenCalledWith(
-      '/invite/accept?token=secret%2Finvitation%2Btoken',
-    );
   });
 });

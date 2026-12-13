@@ -82,7 +82,8 @@ describe('WorkspaceSwitcher', () => {
     });
 
     expect(within(menu).getByText('Current workspace')).toBeInTheDocument();
-    expect(within(menu).getByText('Bagg Studio')).toBeInTheDocument();
+    // The active workspace appears in the menu header and again in the list.
+    expect(within(menu).getAllByText('Bagg Studio')).toHaveLength(2);
     expect(
       within(menu).getByRole('link', { name: /workspace settings/i }),
     ).toHaveAttribute('href', '/settings');
@@ -93,15 +94,17 @@ describe('WorkspaceSwitcher', () => {
 
     render(<WorkspaceSwitcher businessName="   " />);
 
-    expect(
-      screen.getByRole('button', {
-        name: 'Current workspace: Your business. Click to switch workspace.',
-      }),
-    ).toBeInTheDocument();
+    const trigger = screen.getByRole('button', {
+      name: 'Current workspace: Your business. Click to switch workspace.',
+    });
+
+    expect(trigger).toBeInTheDocument();
+
+    fireEvent.click(trigger);
 
     const menu = await screen.findByRole('menu');
 
-    expect(within(menu).getByText('Your business')).toBeInTheDocument();
+    expect(within(menu).getAllByText('Your business')).toHaveLength(2);
   });
 
   it('shows the Free plan label and upgrade action for Free accounts', async () => {

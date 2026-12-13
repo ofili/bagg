@@ -3,6 +3,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -182,7 +183,13 @@ describe('Team settings: overview', () => {
     ).toBeInTheDocument();
 
     expect(screen.getByText('Additional seats used')).toBeInTheDocument();
-    expect(screen.getByText('Pending invitations')).toBeInTheDocument();
+    // The seat card and the section below both use this label.
+    expect(
+      screen.getByText('Pending invitations', { selector: 'p' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Pending invitations' }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Available seats')).toBeInTheDocument();
 
     expect(screen.getByText('Workspace Owner')).toBeInTheDocument();
@@ -525,9 +532,28 @@ describe('Team settings: membership management', () => {
 
     await screen.findByRole('heading', { name: 'Team' });
 
+    // Scope by email: the admin's own row is labelled "(You)".
+    const adminRow = screen
+      .getByText('admin@example.com')
+      .closest('div.border-b');
+    const memberRow = screen
+      .getByText('member@example.com')
+      .closest('div.border-b');
+
+    expect(adminRow).not.toBeNull();
+    expect(memberRow).not.toBeNull();
+
     expect(
-      screen.queryByRole('button', { name: 'Remove' }),
+      within(adminRow as HTMLElement).queryByRole('button', {
+        name: 'Remove',
+      }),
     ).not.toBeInTheDocument();
+
+    expect(
+      within(memberRow as HTMLElement).getByRole('button', {
+        name: 'Remove',
+      }),
+    ).toBeInTheDocument();
 
     expect(
       calls(
