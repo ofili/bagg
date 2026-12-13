@@ -29,32 +29,18 @@ describe('dueCaption', () => {
 });
 
 describe('amountDue', () => {
-  it('leads with what is left, keeping the total for the line under it', () => {
-    expect(amountDue({ status: 'sent', total_minor: 150, amount_paid_minor: 50 })).toEqual({
-      kind: 'owed',
-      leadMinor: 100,
-      ofMinor: 150,
-    });
-    expect(amountDue({ status: 'overdue', total_minor: 150, amount_paid_minor: null })).toEqual({
-      kind: 'owed',
-      leadMinor: 150,
-      ofMinor: 150,
-    });
+  it('returns what is left to pay', () => {
+    expect(amountDue({ status: 'sent', total_minor: 150, amount_paid_minor: 50 })).toBe(100);
+    expect(amountDue({ status: 'overdue', total_minor: 150, amount_paid_minor: null })).toBe(150);
   });
 
   it('never goes negative when an invoice is overpaid', () => {
-    expect(amountDue({ status: 'partially_paid', total_minor: 100, amount_paid_minor: 120 })).toMatchObject({
-      kind: 'owed',
-      leadMinor: 0,
-    });
+    expect(amountDue({ status: 'partially_paid', total_minor: 100, amount_paid_minor: 120 })).toBe(0);
   });
 
-  it('shows a settled, draft or cancelled invoice by its total', () => {
-    for (const kind of ['paid', 'draft', 'cancelled'] as const) {
-      expect(amountDue({ status: kind, total_minor: 150, amount_paid_minor: 50 })).toEqual({
-        kind,
-        leadMinor: 150,
-      });
+  it('has nothing due once an invoice is settled, a draft or cancelled', () => {
+    for (const status of ['paid', 'draft', 'cancelled'] as const) {
+      expect(amountDue({ status, total_minor: 150, amount_paid_minor: 50 })).toBeNull();
     }
   });
 });

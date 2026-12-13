@@ -98,25 +98,36 @@ describe('Invoices table', () => {
     expect(firstCell.textContent).toBe('INV-0042Adaeze Okafor');
   });
 
-  it('has five columns, and Issued is only for wide screens', async () => {
+  it('has six columns, with Issued and Total only on wider screens', async () => {
     mockFetch([list('/invoices', [INVOICE])]);
     wrap(<InvoicesPage />);
 
     const table = await screen.findByRole('table', { name: 'Invoices table' });
     const headers = within(table).getAllByRole('columnheader');
-    expect(headers.map((h) => h.textContent?.trim())).toEqual(['Invoice', 'Issued', 'Due', 'Amount due', 'Status']);
+    expect(headers.map((h) => h.textContent?.trim())).toEqual([
+      'Invoice',
+      'Issued',
+      'Due',
+      'Total',
+      'Amount due',
+      'Status',
+    ]);
 
     const issued = headers[1];
     expect(issued.className).toContain('hidden');
     expect(issued.className).toContain('xl:table-cell');
+    const total = headers[3];
+    expect(total.className).toContain('hidden');
+    expect(total.className).toContain('lg:table-cell');
     expect(headers[0].className).not.toContain('hidden');
-    // Its cells hide with it.
+    // Their cells hide with them.
     expect(within(firstRow('Invoices table')).getAllByRole('cell')[1].className).toContain('xl:table-cell');
+    expect(within(firstRow('Invoices table')).getAllByRole('cell')[3].className).toContain('lg:table-cell');
     // No minimum width forcing a sideways scroll on a tablet.
     expect(table.className).not.toContain('min-w-[900px]');
   });
 
-  it('says in words how late or soon each invoice is due, and what is still owed', async () => {
+  it('says how late or soon each invoice is due, and separates total from amount due', async () => {
     mockFetch([
       list('/invoices', [
         { ...INVOICE, status: 'sent', due_date: '2026-12-08', is_overdue: false },
@@ -134,18 +145,22 @@ describe('Invoices table', () => {
       const rows = within(screen.getByRole('table', { name: 'Invoices table' })).getAllByRole('row').slice(1);
       const cells = (i: number) => within(rows[i]).getAllByRole('cell').map((c) => c.textContent);
 
-      // Part paid and due today: owes 100,000 of 150,000.
+      // Part paid and due today: total 150,000, 100,000 still owed.
       expect(cells(0)[2]).toBe('8 Dec 2026due today');
-      expect(cells(0)[3]).toMatch(/100,000.*of.*150,000/);
+      expect(cells(0)[3]).toMatch(/150,000/);
+      expect(cells(0)[4]).toMatch(/100,000/);
       // Overdue by 30 days.
       expect(cells(1)[2]).toBe('8 Nov 202630 days overdue');
-      expect(cells(1)[3]).toMatch(/150,000.*of.*150,000/);
-      // Paid: total on its own, no due wording.
+      expect(cells(1)[3]).toMatch(/150,000/);
+      expect(cells(1)[4]).toMatch(/150,000/);
+      // Paid: the total stays visible, but nothing is due.
       expect(cells(2)[2]).toBe('8 Dec 2026');
-      expect(cells(2)[3]).toMatch(/150,000.*paid in full/);
-      // Draft: not sent, no due wording.
+      expect(cells(2)[3]).toMatch(/150,000/);
+      expect(cells(2)[4]).toBe('—');
+      // Draft: not sent, so nothing is due either.
       expect(cells(3)[2]).toBe('20 Dec 2026');
-      expect(cells(3)[3]).toMatch(/150,000.*not sent/);
+      expect(cells(3)[3]).toMatch(/150,000/);
+      expect(cells(3)[4]).toBe('—');
     } finally {
       vi.useRealTimers();
     }
@@ -159,6 +174,16 @@ describe('Invoices table', () => {
     fireEvent.click(within(table).getByRole('button', { name: /Sort by Amount due/ }));
 
     await waitFor(() => expect(fetchMock.calls.some((c) => c.url.includes('sort_by=amount_due'))).toBe(true));
+  });
+
+  it('sorts the Total column by the invoice total', async () => {
+    const fetchMock = mockFetch([list('/invoices', [INVOICE])]);
+    wrap(<InvoicesPage />);
+    const table = await screen.findByRole('table', { name: 'Invoices table' });
+
+    fireEvent.click(within(table).getByRole('button', { name: /Sort by Total/ }));
+
+    await waitFor(() => expect(fetchMock.calls.some((c) => c.url.includes('sort_by=total_minor'))).toBe(true));
   });
 
   it('names the row so it is not announced as "Open record"', async () => {

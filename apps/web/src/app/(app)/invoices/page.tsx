@@ -555,7 +555,23 @@ export default function InvoicesPage() {
       },
     },
     {
-      // Sorts by what is still owed, not by the total shown underneath.
+      // Only on laptops and wider, where the table has room for both money columns.
+      key: 'total_minor',
+      header: 'Total',
+      align: 'right',
+      sortable: true,
+      hideBelow: 'lg',
+      cellClassName: 'whitespace-nowrap',
+      render: (invoice) => (
+        <Money
+          amountMinor={invoice.total_minor}
+          currency={invoice.currency}
+          hideCurrencyCode
+        />
+      ),
+    },
+    {
+      // Sorts by what is still owed. Paid, draft and cancelled invoices show no due figure.
       key: 'amount_due',
       header: 'Amount due',
       align: 'right',
@@ -564,37 +580,17 @@ export default function InvoicesPage() {
       render: (invoice) => {
         const due = amountDue(invoice);
 
+        if (due === null) {
+          return <span className="text-text-muted">—</span>;
+        }
+
         return (
-          <>
-            <Money
-              amountMinor={due.leadMinor}
-              currency={invoice.currency}
-              hideCurrencyCode
-              className={
-                due.kind === 'paid' || due.kind === 'cancelled'
-                  ? 'block font-bold text-text-soft'
-                  : 'block font-black text-ink'
-              }
-            />
-            <span className="block text-caption text-text-soft">
-              {due.kind === 'owed' ? (
-                <>
-                  of{' '}
-                  <Money
-                    amountMinor={due.ofMinor}
-                    currency={invoice.currency}
-                    hideCurrencyCode
-                  />
-                </>
-              ) : due.kind === 'paid' ? (
-                'paid in full'
-              ) : due.kind === 'draft' ? (
-                'not sent'
-              ) : (
-                'cancelled'
-              )}
-            </span>
-          </>
+          <Money
+            amountMinor={due}
+            currency={invoice.currency}
+            hideCurrencyCode
+            className="font-black text-ink"
+          />
         );
       },
     },

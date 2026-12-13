@@ -27,24 +27,17 @@ export function dueCaption(
   return days > 1 ? `due in ${days} days` : null;
 }
 
-export type AmountDue =
-  | { kind: 'owed'; leadMinor: number; ofMinor: number }
-  | { kind: 'paid' | 'draft' | 'cancelled'; leadMinor: number };
-
 /**
- * What the Amount due column leads with. An invoice that still owes shows what
- * is left (with its total under it); a paid, draft or cancelled one shows its
- * total on its own, because nothing is owed yet or any more.
+ * What is still owed, or null when nothing is collectable. Paid, draft and
+ * cancelled invoices have no amount due; the table shows their total in its own
+ * column instead.
  */
 export function amountDue(invoice: {
   status: string;
   total_minor: number;
   amount_paid_minor?: number | null;
-}): AmountDue {
-  if (invoice.status === 'paid') return { kind: 'paid', leadMinor: invoice.total_minor };
-  if (invoice.status === 'draft') return { kind: 'draft', leadMinor: invoice.total_minor };
-  if (invoice.status === 'cancelled') return { kind: 'cancelled', leadMinor: invoice.total_minor };
+}): number | null {
+  if (['paid', 'draft', 'cancelled'].includes(invoice.status)) return null;
 
-  const owed = Math.max(0, invoice.total_minor - (invoice.amount_paid_minor ?? 0));
-  return { kind: 'owed', leadMinor: owed, ofMinor: invoice.total_minor };
+  return Math.max(0, invoice.total_minor - (invoice.amount_paid_minor ?? 0));
 }
