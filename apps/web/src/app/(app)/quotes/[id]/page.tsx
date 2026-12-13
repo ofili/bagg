@@ -32,7 +32,6 @@ import {
   CircleNotch,
   Clock,
   Copy,
-  DownloadSimple,
   FileText,
   PaperPlaneTilt,
   Pencil,
@@ -72,7 +71,6 @@ import { DocumentPdfAction } from '@/components/documents/DocumentPdfAction';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
 import { formatDate } from '@/lib/date';
 import { listEngagements, type Engagement } from '@/lib/expenses-api';
-import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 

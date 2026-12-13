@@ -32,7 +32,6 @@ import { Money } from '@/components/money/Money';
 import { useCurrentBreadcrumb } from '@/components/navigation/BreadcrumbContext';
 import { formatDate } from '@/lib/date';
 import { cn } from '@/lib/cn';
-import { BackLink } from '@/components/navigation/BackLink';
 
 const API_BASE = '/api';
 
