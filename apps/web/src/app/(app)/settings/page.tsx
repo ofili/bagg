@@ -489,6 +489,20 @@ const [remindersError, setRemindersError] = useState<string | null>(null);
                   </a>
                 </li>
               ))}
+              
+              <li className="shrink-0 lg:border-t lg:border-line-subtle">
+                <Link
+                  href="/settings/team"
+                  className={cn(
+                    'flex min-h-11 items-center whitespace-nowrap px-3 text-body font-bold transition-colors',
+                    'text-text-soft hover:bg-surface-tint hover:text-text',
+                    'focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink',
+                  )}
+                >
+                  Team
+                </Link>
+              </li>
+
             </ul>
           </div>
         </nav>

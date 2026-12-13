@@ -210,12 +210,18 @@ export function AuthFlow({ mode }: Props) {
         );
       }
 
-      const destination = getPostAuthDestination(
-        data.workspace?.onboarding_completed === true,
-        continuation,
-      );
+      
+      const invitationToken = searchParams.get("invite")?.trim();
+
+      const destination = invitationToken
+        ? `/invite/accept?token=${encodeURIComponent(invitationToken)}`
+        : getPostAuthDestination(
+            data.workspace?.onboarding_completed === true,
+            continuation,
+          );
 
       router.replace(destination);
+
     } catch (err) {
       setError(
         errorMessage(err, "That code didn't work. Check it and try again."),

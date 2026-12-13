@@ -208,8 +208,10 @@ export function WorkspaceSwitcher({
                   Multiple workspaces
                 </div>
                 <p className="mt-1 text-text-soft">
-                  Multiple workspaces and team access are reserved for the upcoming <strong>Studio plan</strong>. Current plans (Free, Creator Pro, Professional) support one workspace.
+                  Professional includes team access for up to three additional members.
+                  Studio will add support for multiple workspaces.
                 </p>
+
               </div>
             )}
           </div>
